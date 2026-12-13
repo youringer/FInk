@@ -1,7 +1,9 @@
 # 枫墨官网部署（Cloudflare）
 
 域名：**`fink.148368.xyz`**，托管在 Cloudflare。**已部署上线**（2026-12-13）：
-- Pages 项目：`fink-site`，站点 https://fink.148368.xyz/ （HTTP 200 已验证）
+- 官网：https://fink.148368.xyz/
+- 源码仓库：https://github.com/youringer/FInk
+- Pages 项目：`fink-site`（HTTP 200 已验证）
 - 镜像 Worker：`fink-mirror`（https://fink-mirror.blackfufuya.workers.dev）
 - Worker 路由：`fink.148368.xyz/mirror/*` → `fink-mirror`
 - Account ID：`377ce53231952fe904645fa83d7e8182`，Zone ID：`8bd453b598afc09b6a6927917a9a97ec`

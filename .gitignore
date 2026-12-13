@@ -10,6 +10,7 @@ local.toml
 /.wrangler/
 /tmp/
 /web-preview.png
+/_c_cache_backup/
 
 # 系统
 Thumbs.db
