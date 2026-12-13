@@ -1,0 +1,13 @@
+[package]
+name = "fink-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+fink-ink.workspace = true
+fink-render.workspace = true
+fink-platform.workspace = true
+anyhow.workspace = true
+tracing.workspace = true

@@ -1,0 +1,13 @@
+# 编译产物与缓存（都在 E 盘，不入仓库）
+/target/
+*.rlib
+*.exe
+*.pdb
+
+# 本地配置
+local.toml
+*.log
+
+# 系统
+Thumbs.db
+desktop.ini

@@ -1,0 +1,13 @@
+[package]
+name = "fink-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tracing.workspace = true
+winapi = { version = "0.3", features = [
+    "winuser", "winnt", "windef", "minwindef", "handleapi",
+    "libloaderapi", "processthreadsapi", "winerror", "std", "commctrl",
+] }

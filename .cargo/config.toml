@@ -1,0 +1,20 @@
+# 所有编译产物锁定在 E 盘，保护仅剩 2GB 的 C 盘
+[build]
+target-dir = "E:/FInk/target"
+
+# crates.io 走 rsproxy 镜像加速（国内直连 crates.io 索引很慢）
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[registries.rsproxy]
+index = "sparse+https://rsproxy.cn/index/"
+
+[net]
+git-fetch-with-cli = true
+retry = 3
+
+[term]
+verbose = false

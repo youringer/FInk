@@ -1,0 +1,52 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fink-ink",
+    "crates/fink-platform",
+    "crates/fink-render",
+    "crates/fink-ui",
+    "crates/fink-scene",
+    "crates/fink-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["Carlos_yl <youringer@users.noreply.github.com>"]
+repository = "https://github.com/youringer/FInk"
+
+[workspace.dependencies]
+# GPUI: 本地补丁版，固定在仓库内 third_party，克隆即可构建（Apache-2.0）
+gpui = { package = "gpui-pre", version = "=0.3.11", default-features = false, features = ["windows-manifest"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11" }
+gpui_windows = { package = "gpui-pre-windows", version = "=0.3.11" }
+raw-window-handle = "0.6"
+
+# 内部 crate
+fink-ink = { path = "crates/fink-ink" }
+fink-platform = { path = "crates/fink-platform" }
+fink-render = { path = "crates/fink-render" }
+fink-ui = { path = "crates/fink-ui" }
+fink-scene = { path = "crates/fink-scene" }
+
+# 通用依赖
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+anyhow = "1"
+smallvec = "1"
+parking_lot = "0.12"
+
+[patch.crates-io]
+gpui-pre = { path = "third_party/gpui-pre" }
+gpui-pre-windows = { path = "third_party/gpui-pre-windows" }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4
+
+# 编译产物全部落在 E 盘，避免占用 C 盘（C 盘仅剩 2GB）
+[profile.dev]
+incremental = true

@@ -1,0 +1,15 @@
+[package]
+name = "fink-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+raw-window-handle.workspace = true
+fink-ui.workspace = true
+fink-scene.workspace = true
+fink-platform.workspace = true
+anyhow.workspace = true
+tracing.workspace = true

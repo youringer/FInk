@@ -1,0 +1,11 @@
+[package]
+name = "fink-ink"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+smallvec = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
