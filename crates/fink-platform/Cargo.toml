@@ -10,4 +10,5 @@ tracing.workspace = true
 winapi = { version = "0.3", features = [
     "winuser", "winnt", "windef", "minwindef", "handleapi",
     "libloaderapi", "processthreadsapi", "winerror", "std", "commctrl", "securitybaseapi",
+    "wingdi",
 ] }

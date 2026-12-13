@@ -3,6 +3,14 @@
 
 pub mod storage;
 pub mod ppt;
+pub mod canvas_state;
+pub mod teaching;
+pub mod plugin;
+pub mod exhibit;
 
 pub use storage::{InkDocument, Page};
 pub use ppt::{LinkState, NullController, PptBackend, PptController, PptLink, SlideInfo};
+pub use canvas_state::{CanvasDoc, ViewTransform, grid_range};
+pub use teaching::{CountdownTimer, NamePicker, Rng, fade_alpha};
+pub use plugin::{Capability, HostEvent, LinkAction, Plugin, PluginHost, PluginManifest};
+pub use exhibit::{ExhibitController, ExhibitSource, ExhibitState, ExhibitView};

@@ -1,9 +1,31 @@
-//! 自绘浮动工具栏：工具切换、调色盘、笔宽、撤销/清屏
+//! 自绘浮动工具栏：工具切换、调色盘、笔宽、撤销/清屏、多页/视图/存盘回放
 //! 交互采用 GPUI 声明式元素，动效走 transform/opacity（轻量、可打断）
 
 use gpui::{div, prelude::*, px, rgba, Context, Element, MouseButton};
 use crate::canvas_view::{CanvasView, Tool};
 use crate::theme::{Theme, PALETTE};
+
+/// 工具栏按钮：渲染一个可点击文本按钮
+fn button(
+    id: &'static str,
+    label: &str,
+    view: &CanvasView,
+    cx: &mut Context<CanvasView>,
+    action: fn(&mut CanvasView, &mut Context<CanvasView>),
+) -> impl Element {
+    div()
+        .id(id)
+        .px(px(9.))
+        .py(px(5.))
+        .rounded(px(6.))
+        .text_size(px(12.))
+        .text_color(Theme::muted(view.dark_mode))
+        .hover(|el| el.bg(Theme::selected_tool_bg(view.dark_mode)))
+        .child(label.to_string())
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _ev, _w, cx| {
+            action(this, cx);
+        }))
+}
 
 /// 渲染工具栏（作为画布 view 的一部分），通过传入的 view 触发更新
 pub fn render_toolbar(
@@ -74,44 +96,46 @@ pub fn render_toolbar(
         );
     }
 
-    bar.child(
-        div()
-            .id("undo")
-            .px(px(10.))
-            .py(px(5.))
-            .text_size(px(12.))
-            .text_color(Theme::muted(view.dark_mode))
-            .child("撤销")
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.undo(cx))),
-    )
-    .child(
-        div()
-            .id("redo")
-            .px(px(10.))
-            .py(px(5.))
-            .text_size(px(12.))
-            .text_color(Theme::muted(view.dark_mode))
-            .child("重做")
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.redo(cx))),
-    )
-    .child(
-        div()
-            .id("clear")
-            .px(px(10.))
-            .py(px(5.))
-            .text_size(px(12.))
-            .text_color(Theme::muted(view.dark_mode))
-            .child("清屏")
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.clear(cx))),
-    )
-    .child(
-        div()
-            .id("theme")
-            .px(px(10.))
-            .py(px(5.))
-            .text_size(px(12.))
-            .text_color(Theme::muted(view.dark_mode))
-            .child(if view.dark_mode { "浅色" } else { "深色" })
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.toggle_theme(cx))),
-    )
+    // 编辑操作
+    bar = bar
+        .child(button("undo", "撤销", view, cx, |v, cx| v.undo(cx)))
+        .child(button("redo", "重做", view, cx, |v, cx| v.redo(cx)))
+        .child(button("clear", "清屏", view, cx, |v, cx| v.clear(cx)))
+        .child(button("theme", if view.dark_mode { "浅色" } else { "深色" }, view, cx, |v, cx| v.toggle_theme(cx)));
+
+    // 橡皮模式（选中橡皮时显示）
+    if view.tool == Tool::Eraser {
+        let label = match view.erase_mode {
+            crate::canvas_view::EraseMode::Point => "点擦",
+            crate::canvas_view::EraseMode::Stroke => "笔画擦",
+        };
+        bar = bar.child(button("erase-mode", label, view, cx, |v, cx| v.toggle_erase_mode(cx)));
+    }
+
+    // 多页
+    bar = bar
+        .child(button("prev-page", "◀页", view, cx, |v, cx| v.prev_page(cx)))
+        .child(button("next-page", "页▶", view, cx, |v, cx| v.next_page(cx)))
+        .child(button("add-page", "+页", view, cx, |v, cx| v.add_page(cx)));
+
+    // 视图变换
+    bar = bar
+        .child(button("zoom-out", "缩小", view, cx, |v, cx| v.zoom_out(cx)))
+        .child(button("zoom-in", "放大", view, cx, |v, cx| v.zoom_in(cx)))
+        .child(button("reset-view", "复位", view, cx, |v, cx| v.reset_view(cx)))
+        .child(button("grid", if view.show_grid { "网格" } else { "无网" }, view, cx, |v, cx| v.toggle_grid(cx)))
+        .child(button("pen-only", if view.gestures.config().pen_only { "仅笔" } else { "全输入" }, view, cx, |v, cx| v.toggle_pen_only(cx)))
+        .child(button("beautify", if view.auto_beautify { "美化开" } else { "美化关" }, view, cx, |v, cx| v.toggle_beautify(cx)));
+
+    // 存盘 / 回放
+    bar = bar
+        .child(button("save", "保存", view, cx, |v, cx| v.save_document(cx)))
+        .child(button("open", "打开", view, cx, |v, cx| v.open_document(cx)))
+        .child(button("playback", "回放", view, cx, |v, cx| v.start_playback(cx)));
+
+    // 教学工具
+    bar.child(button("countdown", "计时60", view, cx, |v, cx| v.start_countdown(cx)))
+        .child(button("countdown-stop", "停表", view, cx, |v, cx| v.stop_countdown(cx)))
+        .child(button("pick", "点名", view, cx, |v, cx| v.pick_name(cx)))
+        .child(button("screenshot", "截图", view, cx, |v, cx| v.take_screenshot(cx)))
 }

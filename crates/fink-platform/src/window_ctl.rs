@@ -1,5 +1,5 @@
 //! 窗口系统能力：超级置顶、鼠标穿透、全局热键
-//! 对应 Inkeys 超级置顶与 ICC-CE 的置顶投票/穿透滚轮。
+//! 窗口置顶控制与置顶投票/穿透滚轮。
 
 use winapi::shared::minwindef::DWORD;
 use winapi::shared::windef::HWND;

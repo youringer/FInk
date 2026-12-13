@@ -2,21 +2,36 @@
 //!
 //! - 用 GPUI canvas 原语 + PathBuilder 自绘墨迹（不依赖任何现成绘图控件）
 //! - 鼠标事件走 GPUI；触摸/手写笔走 fink-platform 的 Win32 通道（绕开 GPUI 触摸缺口）
+//! - 笔迹一律存世界坐标，渲染时经 ViewTransform 变换；网格随视图缩放平移
 //! - 落笔实时用轻量平滑 + 墨迹预测，抬笔用高质量平滑重算
 
+use std::path::Path;
 use std::sync::mpsc::TryRecvError;
+use std::time::{Duration, Instant};
 
 use gpui::{
     canvas, div, prelude::*, App, Bounds, Context, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Render, Rgba, Window,
+    MouseMoveEvent, MouseUpEvent, PathBuilder, Point, Render, Rgba, ScrollDelta,
+    ScrollEvent, Window,
 };
 
+/// 从 ScrollDelta 提取 (x, y) 的 f32 值
+fn scroll_delta_xy(delta: &ScrollDelta) -> (f32, f32) {
+    match delta {
+        ScrollDelta::Pixels(p) => (p.x.as_f32(), p.y.as_f32()),
+        ScrollDelta::Lines(p) => (p.x, p.y),
+    }
+}
+
 use fink_ink::{
-    pressure::PenConfig, smooth_stroke, stroke_model::ModelerConfig, SmoothConfig, Stroke,
-    StrokeModeler, StrokePoint, StrokeStyle,
+    beautify::beautify, erase_by_point, erase_by_stroke, pressure::PenConfig,
+    recognition::{recognize, RecognitionConfig}, smooth_stroke,
+    stroke_model::ModelerConfig, EraseResult, SmoothConfig, Stroke, StrokeModeler,
+    StrokePoint, StrokeStyle,
 };
 use fink_render::{stroke_to_paths, style_opacity};
-use fink_platform::PointerReceiver;
+use fink_platform::{Gesture, GestureConfig, GestureRecognizer, PointerReceiver};
+use fink_scene::{fade_alpha, CanvasDoc, CountdownTimer, InkDocument, NamePicker, ViewTransform};
 
 use crate::theme::{Theme, PALETTE};
 
@@ -81,11 +96,25 @@ impl Tool {
     }
 }
 
+/// 橡皮模式：点擦（局部打断）/ 笔画擦（整条删除）
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EraseMode {
+    Point,
+    Stroke,
+}
+
+/// 回放播放状态
+struct PlaybackState {
+    frames: Vec<Vec<Stroke>>,
+    index: usize,
+    last_advance: Instant,
+}
+
 /// 画布视图状态
 pub struct CanvasView {
-    /// 已完成笔迹
-    strokes: Vec<Stroke>,
-    /// 正在书写的笔迹
+    /// 多页画布文档（笔迹存世界坐标）
+    pub doc: CanvasDoc,
+    /// 正在书写的笔迹（世界坐标）
     drawing: Option<Stroke>,
     /// 笔迹建模器（实时平滑 + 预测）
     modeler: StrokeModeler,
@@ -103,20 +132,46 @@ pub struct CanvasView {
     pointer_rx: Option<PointerReceiver>,
     /// 性能统计：上一帧笔迹段数
     last_segments: usize,
-    /// 几何工具起点锚点（落笔时记录）
+    /// 几何工具起点锚点（世界坐标）
     shape_anchor: Option<(f32, f32)>,
-    /// 几何工具当前终点（移动时更新）
+    /// 几何工具当前终点（世界坐标）
     last_shape_end: Option<(f32, f32)>,
     /// 重做栈（撤销的笔迹暂存于此）
     redo_stack: Vec<Stroke>,
     /// 深浅色主题
     pub dark_mode: bool,
+    /// 视图变换（平移/缩放/旋转）
+    pub view: ViewTransform,
+    /// 是否显示背景网格
+    pub show_grid: bool,
+    /// 橡皮模式
+    pub erase_mode: EraseMode,
+    /// 回放状态（Some 时画面显示回放帧）
+    playback: Option<PlaybackState>,
+    /// 多指手势识别器
+    pub gestures: GestureRecognizer,
+    /// 倒计时器（教学工具）
+    pub countdown: CountdownTimer,
+    /// 随机点名器（教学工具）
+    pub name_picker: Option<NamePicker>,
+    /// 抽奖结果展示
+    pub last_picked: Option<String>,
+    /// 倒计时到点是否已提示（避免每帧重复通知）
+    countdown_announced: bool,
+    /// 上次倒计时刷新时刻（毫秒）
+    last_countdown_tick: f64,
+    /// 激光笔迹创建时刻（笔迹 id → 毫秒），用于淡出
+    laser_created: std::collections::HashMap<u64, f64>,
+    /// 抬笔时自动把手绘图形美化为规整图形
+    pub auto_beautify: bool,
+    /// 状态栏提示文案
+    pub status: String,
 }
 
 impl CanvasView {
     pub fn new(pointer_rx: Option<PointerReceiver>) -> Self {
         Self {
-            strokes: Vec::new(),
+            doc: CanvasDoc::new(),
             drawing: None,
             modeler: StrokeModeler::new(ModelerConfig::default()),
             tool: Tool::Pen,
@@ -130,6 +185,19 @@ impl CanvasView {
             last_shape_end: None,
             redo_stack: Vec::new(),
             dark_mode: false,
+            view: ViewTransform::new(),
+            show_grid: true,
+            erase_mode: EraseMode::Point,
+            playback: None,
+            gestures: GestureRecognizer::new(GestureConfig::default()),
+            countdown: CountdownTimer::new(60),
+            name_picker: None,
+            last_picked: None,
+            countdown_announced: false,
+            last_countdown_tick: 0.0,
+            laser_created: std::collections::HashMap::new(),
+            auto_beautify: false,
+            status: "就绪".to_string(),
         }
     }
 
@@ -150,7 +218,7 @@ impl CanvasView {
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = self.strokes.pop() {
+        if let Some(s) = self.doc.current_page_mut().strokes.pop() {
             self.redo_stack.push(s);
             cx.notify();
         }
@@ -158,7 +226,7 @@ impl CanvasView {
 
     pub fn redo(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.redo_stack.pop() {
-            self.strokes.push(s);
+            self.doc.current_page_mut().strokes.push(s);
             cx.notify();
         }
     }
@@ -173,12 +241,25 @@ impl CanvasView {
         cx.notify();
     }
 
+    pub fn toggle_grid(&mut self, cx: &mut Context<Self>) {
+        self.show_grid = !self.show_grid;
+        cx.notify();
+    }
+
+    pub fn toggle_erase_mode(&mut self, cx: &mut Context<Self>) {
+        self.erase_mode = match self.erase_mode {
+            EraseMode::Point => EraseMode::Stroke,
+            EraseMode::Stroke => EraseMode::Point,
+        };
+        self.status = match self.erase_mode {
+            EraseMode::Point => "橡皮：点擦".to_string(),
+            EraseMode::Stroke => "橡皮：笔画擦".to_string(),
+        };
+        cx.notify();
+    }
+
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        if !self.strokes.is_empty() {
-            // 清屏整体入撤销栈：用最后一条承载标记不可行，改为逐条压回
-            // 这里简单处理：清屏不可撤销，但清空 redo
-            self.strokes.clear();
-        }
+        self.doc.current_page_mut().strokes.clear();
         self.redo_stack.clear();
         self.drawing = None;
         self.shape_anchor = None;
@@ -187,11 +268,132 @@ impl CanvasView {
     }
 
     pub fn stroke_count(&self) -> usize {
-        self.strokes.len()
+        self.doc.current_strokes().len()
     }
 
     pub fn strokes(&self) -> &[Stroke] {
-        &self.strokes
+        self.doc.current_strokes()
+    }
+
+    // ---- 多页 ----
+
+    pub fn add_page(&mut self, cx: &mut Context<Self>) {
+        self.playback = None;
+        self.redo_stack.clear();
+        self.doc.add_page();
+        self.status = format!("新建第 {} 页", self.doc.current + 1);
+        cx.notify();
+    }
+
+    pub fn next_page(&mut self, cx: &mut Context<Self>) {
+        self.playback = None;
+        self.redo_stack.clear();
+        if self.doc.next_page() {
+            self.status = format!("第 {} / {} 页", self.doc.current + 1, self.doc.page_count());
+        }
+        cx.notify();
+    }
+
+    pub fn prev_page(&mut self, cx: &mut Context<Self>) {
+        self.playback = None;
+        self.redo_stack.clear();
+        if self.doc.prev_page() {
+            self.status = format!("第 {} / {} 页", self.doc.current + 1, self.doc.page_count());
+        }
+        cx.notify();
+    }
+
+    // ---- 视图变换 ----
+
+    pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        self.view.zoom *= 1.25;
+        self.view.clamp_zoom();
+        self.status = format!("缩放 {:.0}%", self.view.zoom * 100.0);
+        cx.notify();
+    }
+
+    pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        self.view.zoom /= 1.25;
+        self.view.clamp_zoom();
+        self.status = format!("缩放 {:.0}%", self.view.zoom * 100.0);
+        cx.notify();
+    }
+
+    pub fn reset_view(&mut self, cx: &mut Context<Self>) {
+        self.view = ViewTransform::new();
+        self.status = "视图已复位".to_string();
+        cx.notify();
+    }
+
+    /// 滚轮：以光标为锚缩放；Shift+滚轮：横向平移；Alt+滚轮：旋转
+    pub fn on_scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, shift: bool, alt: bool, cx: &mut Context<Self>) {
+        if alt {
+            self.view.rotate_at(x, y, -dy * 0.002);
+        } else if shift {
+            self.view.pan(-dy, 0.0);
+        } else {
+            let factor = if dy > 0.0 { 1.0 / 1.1 } else { 1.1 };
+            self.view.zoom_at(x, y, factor);
+        }
+        let _ = dx;
+        cx.notify();
+    }
+
+    // ---- 存盘 / 回放 ----
+
+    fn save_path() -> std::path::PathBuf {
+        Path::new("E:/FInk/saves").join("current.fink.json")
+    }
+
+    pub fn save_document(&mut self, cx: &mut Context<Self>) {
+        self.playback = None;
+        match self.doc.doc.save(&Self::save_path()) {
+            Ok(_) => self.status = format!("已保存：{}", Self::save_path().display()),
+            Err(e) => self.status = format!("保存失败：{}", e),
+        }
+        cx.notify();
+    }
+
+    pub fn open_document(&mut self, cx: &mut Context<Self>) {
+        match InkDocument::load(&Self::save_path()) {
+            Ok(doc) => {
+                self.doc = CanvasDoc::from_document(doc);
+                self.playback = None;
+                self.redo_stack.clear();
+                self.status = format!("已打开：{} 页", self.doc.page_count());
+            }
+            Err(e) => self.status = format!("打开失败：{}", e),
+        }
+        cx.notify();
+    }
+
+    pub fn start_playback(&mut self, cx: &mut Context<Self>) {
+        let frames = self.doc.doc.playback_frames(self.doc.current);
+        if frames.is_empty() {
+            self.status = "当前页无笔迹可回放".to_string();
+        } else {
+            self.status = format!("回放 {}/{}", 1, frames.len());
+            self.playback = Some(PlaybackState { frames, index: 0, last_advance: Instant::now() });
+        }
+        cx.notify();
+    }
+
+    /// 由主循环（每 8ms）驱动回放帧推进
+    fn advance_playback(&mut self) {
+        let mut should_clear = false;
+        if let Some(pb) = self.playback.as_mut() {
+            if pb.last_advance.elapsed() >= Duration::from_millis(350) {
+                pb.index += 1;
+                pb.last_advance = Instant::now();
+                if pb.index >= pb.frames.len() {
+                    should_clear = true;
+                }
+            }
+        }
+        if should_clear {
+            self.playback = None;
+            self.status = "回放结束".to_string();
+        }
     }
 
     fn style(&self) -> StrokeStyle {
@@ -205,13 +407,26 @@ impl CanvasView {
 
     /// 处理来自 Win32 的触摸/笔指针事件。由主程序在轮询中调用。
     pub fn poll_pointer(&mut self, cx: &mut Context<Self>) {
+        // 回放推进
+        if self.playback.is_some() {
+            self.advance_playback();
+        }
+        // 倒计时到点提示（仅一次）
+        if self.countdown.is_running() && self.countdown.is_finished(Self::now_ms())
+            && !self.countdown_announced
+        {
+            self.countdown_announced = true;
+            self.status = "⏰ 时间到！".to_string();
+            cx.notify();
+        }
+        if !self.countdown.is_running() {
+            self.countdown_announced = false;
+        }
         if self.pointer_rx.is_none() {
             return;
         }
-        // 先把事件取到局部 Vec，避免持有 &self.pointer_rx 借用时再调用 &mut self 方法
         let mut events = Vec::new();
         {
-            // 此处借用仅覆盖收集阶段
             let rx = self.pointer_rx.as_ref().unwrap();
             loop {
                 match rx.try_recv() {
@@ -221,27 +436,158 @@ impl CanvasView {
             }
         }
         let event_count = events.len();
-        for ev in events {
-            let x = ev.x;
-            let y = ev.y;
-            let pressure = if ev.simulated_pressure { 1.0 } else { ev.pressure };
-            match ev.phase {
-                fink_platform::PointerPhase::Down => self.begin_stroke(x, y, pressure),
-                fink_platform::PointerPhase::Move => self.append_point(x, y, pressure),
-                fink_platform::PointerPhase::Up | fink_platform::PointerPhase::Cancel => {
-                    self.end_stroke()
+        // 先喂给手势识别器，收集本次产生的手势与需屏蔽书写标记
+        let mut gestures: Vec<Gesture> = Vec::new();
+        let mut writing_blocked = false;
+        for ev in &events {
+            gestures.push(self.gestures.feed(ev));
+        }
+        if self.gestures.active_count() >= 2 {
+            writing_blocked = true;
+        }
+        // 应用手势
+        for g in &gestures {
+            match *g {
+                Gesture::Transform { dx, dy, zoom, rotate, cx: gx, cy: gy } => {
+                    self.view.pan(dx, dy);
+                    self.view.zoom_at(gx, gy, zoom);
+                    if rotate.abs() > 1e-5 {
+                        self.view.rotate_at(gx, gy, rotate);
+                    }
+                    writing_blocked = true;
+                }
+                Gesture::Undo => {
+                    if let Some(s) = self.doc.current_page_mut().strokes.pop() {
+                        self.redo_stack.push(s);
+                    }
+                    writing_blocked = true;
+                }
+                Gesture::Redo => {
+                    if let Some(s) = self.redo_stack.pop() {
+                        self.doc.current_page_mut().strokes.push(s);
+                    }
+                    writing_blocked = true;
+                }
+                Gesture::None => {}
+            }
+        }
+        // 多指期间若正在单指书写，取消当前笔迹（避免手势混入墨迹）
+        if writing_blocked && self.drawing.is_some() {
+            self.drawing = None;
+            self.shape_anchor = None;
+        }
+        // 未屏蔽的事件走正常书写路径
+        if !writing_blocked {
+            for ev in &events {
+                let pressure = if ev.simulated_pressure { 1.0 } else { ev.pressure };
+                match ev.phase {
+                    fink_platform::PointerPhase::Down => self.begin_stroke(ev.x, ev.y, pressure),
+                    fink_platform::PointerPhase::Move => self.append_point(ev.x, ev.y, pressure),
+                    fink_platform::PointerPhase::Up | fink_platform::PointerPhase::Cancel => {
+                        self.end_stroke()
+                    }
                 }
             }
         }
-        if event_count > 0 {
+        // 倒计时/激光淡出期间持续刷新显示（每秒一次足够）
+        let now_ms = Self::now_ms();
+        let needs_tick = self.countdown.is_running() || !self.laser_created.is_empty();
+        let refresh = needs_tick && (now_ms as u64 / 500) != (self.last_countdown_tick as u64 / 500);
+        if refresh {
+            self.last_countdown_tick = now_ms;
+            // 清理完全淡出的激光笔迹
+            let expired: Vec<u64> = self.laser_created.iter()
+                .filter(|(_, &created)| fade_alpha(created, now_ms, 1000, 1500) <= 0.0)
+                .map(|(&id, _)| id).collect();
+            if !expired.is_empty() {
+                let page = self.doc.current_page_mut();
+                page.strokes.retain(|s| !expired.contains(&s.id));
+                for id in expired { self.laser_created.remove(&id); }
+            }
+        }
+        if event_count > 0 || refresh {
             cx.notify();
         }
     }
 
-    fn begin_stroke(&mut self, x: f32, y: f32, pressure: f32) {
+    /// 切换"仅笔书写"：屏蔽触摸与鼠标，只接受手写笔
+    pub fn toggle_pen_only(&mut self, cx: &mut Context<Self>) {
+        let cfg = *self.gestures.config();
+        self.gestures = GestureRecognizer::new(GestureConfig { pen_only: !cfg.pen_only, ..cfg });
+        self.status = if !cfg.pen_only { "仅笔书写：开".to_string() } else { "仅笔书写：关".to_string() };
+        cx.notify();
+    }
+
+    // ---- 教学工具 ----
+
+    fn now_ms() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .unwrap_or(0.0)
+    }
+
+    /// 启动 60 秒倒计时
+    pub fn start_countdown(&mut self, cx: &mut Context<Self>) {
+        self.countdown.start(Self::now_ms());
+        self.countdown_announced = false;
+        self.status = "倒计时已启动".to_string();
+        cx.notify();
+    }
+
+    pub fn stop_countdown(&mut self, cx: &mut Context<Self>) {
+        self.countdown.stop();
+        self.status = "倒计时已停止".to_string();
+        cx.notify();
+    }
+
+    /// 随机点名：默认用一组示例名单；再点时延续不放回，抽完自动重置
+    pub fn pick_name(&mut self, cx: &mut Context<Self>) {
+        if self.name_picker.is_none() {
+            let seed = (Self::now_ms() as u64) as u32;
+            let names: Vec<String> = ["张三", "李四", "王五", "赵六", "钱七", "孙八", "周九", "吴十"]
+                .iter().map(|s| s.to_string()).collect();
+            self.name_picker = Some(NamePicker::new(names, seed));
+        }
+        let picker = self.name_picker.as_mut().unwrap();
+        match picker.pick() {
+            Some(name) => {
+                self.last_picked = Some(name.clone());
+                self.status = format!("点名：{}", name);
+            }
+            None => {
+                picker.reset();
+                self.last_picked = None;
+                self.status = "名单已抽完，已重置".to_string();
+            }
+        }
+        cx.notify();
+    }
+
+    /// 截图保存到 E 盘
+    pub fn take_screenshot(&mut self, cx: &mut Context<Self>) {
+        match fink_platform::capture_screen() {
+            Ok(img) => {
+                let path = fink_platform::screenshot_path("E:/FInk/screenshots", "fink");
+                match fink_platform::save_bmp(&img, &path) {
+                    Ok(_) => self.status = format!("截图已保存：{}", path.display()),
+                    Err(e) => self.status = format!("截图保存失败：{}", e),
+                }
+            }
+            Err(e) => self.status = format!("截图失败：{}", e),
+        }
+        cx.notify();
+    }
+
+    /// 屏幕坐标落笔 → 转世界坐标
+    fn begin_stroke(&mut self, sx: f32, sy: f32, pressure: f32) {
+        if self.tool == Tool::Eraser {
+            self.apply_erase(sx, sy);
+            return;
+        }
         self.invalidate_redo();
+        let (x, y) = self.view.screen_to_world(sx, sy);
         if self.tool.is_shape() {
-            // 几何工具：记录起点，预览由 points_to_strokes 逐帧生成
             self.shape_anchor = Some((x, y));
             self.last_shape_end = Some((x, y));
             self.drawing = Some(self.make_shape_preview(x, y, x, y));
@@ -259,7 +605,13 @@ impl CanvasView {
         self.drawing = Some(s);
     }
 
-    fn append_point(&mut self, x: f32, y: f32, pressure: f32) {
+    /// 屏幕坐标续笔 → 转世界坐标
+    fn append_point(&mut self, sx: f32, sy: f32, pressure: f32) {
+        if self.tool == Tool::Eraser {
+            self.apply_erase(sx, sy);
+            return;
+        }
+        let (x, y) = self.view.screen_to_world(sx, sy);
         if self.tool.is_shape() {
             if self.shape_anchor.is_some() {
                 self.last_shape_end = Some((x, y));
@@ -275,7 +627,39 @@ impl CanvasView {
         self.next_id += 1;
     }
 
-    /// 用当前锚点与给定终点生成几何预览（只返回第一段，预览够用）
+    /// 应用橡皮（世界坐标命中半径换算为屏幕 20px）
+    fn apply_erase(&mut self, sx: f32, sy: f32) {
+        self.invalidate_redo();
+        let (wx, wy) = self.view.screen_to_world(sx, sy);
+        let radius = 20.0 / self.view.zoom.max(1e-3);
+        let page = self.doc.current_page_mut();
+        let old = page.strokes.clone();
+        match self.erase_mode {
+            EraseMode::Point => {
+                let results = erase_by_point(&old, wx, wy, radius, 2);
+                let mut next = Vec::with_capacity(old.len());
+                for (i, s) in old.into_iter().enumerate() {
+                    match results.iter().find(|(idx, _)| *idx == i).map(|(_, r)| r) {
+                        Some(EraseResult::Split(segs)) => next.extend(segs.iter().cloned()),
+                        Some(EraseResult::Removed) => {}
+                        _ => next.push(s),
+                    }
+                }
+                page.strokes = next;
+            }
+            EraseMode::Stroke => {
+                let hits = erase_by_stroke(&old, wx, wy, radius);
+                page.strokes = old
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| !hits.contains(i))
+                    .map(|(_, s)| s)
+                    .collect();
+            }
+        }
+    }
+
+    /// 用当前锚点与给定终点生成几何预览（世界坐标）
     fn make_shape_preview(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Stroke {
         let groups = self.shape_point_groups(x0, y0, x1, y1);
         let pts = groups.into_iter().next().unwrap_or_default();
@@ -293,7 +677,7 @@ impl CanvasView {
         self.make_shape_preview(x0, y0, x1, y1)
     }
 
-    /// 生成几何工具的点集分组（每组一条 Stroke）
+    /// 生成几何工具的点集分组（每组一条 Stroke，世界坐标）
     fn shape_point_groups(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<Vec<(f32, f32)>> {
         use fink_ink::shapes as g;
         let Some(kind) = self.tool.to_shape_kind() else {
@@ -323,10 +707,9 @@ impl CanvasView {
         if self.tool.is_shape() {
             self.drawing = None;
             let Some((x0, y0)) = self.shape_anchor.take() else { return };
-            // 抬起时的终点：从预览笔迹的最后一个点取
-            // （append 已把预览更新到当前位置）
             let (x1, y1) = self.last_shape_end.unwrap_or((x0, y0));
             let groups = self.shape_point_groups(x0, y0, x1, y1);
+            let page = self.doc.current_page_mut();
             for pts in groups {
                 if pts.len() < 2 {
                     continue;
@@ -336,20 +719,45 @@ impl CanvasView {
                     s.push(StrokePoint::new(x, y, 1.0, i as f32 * 4.0, self.next_id + i as u64));
                 }
                 self.next_id += 16;
-                self.strokes.push(s);
+                page.strokes.push(s);
             }
             return;
         }
         if let Some(mut s) = self.drawing.take() {
-            // 抬笔后高质量平滑，替换最终几何
             let final_pts = self.modeler.finish(SmoothConfig::high_quality());
             if !final_pts.is_empty() {
                 s.points = final_pts.iter().copied().collect();
             }
+            self.last_segments = s.len().saturating_sub(1);
             if s.len() >= 2 {
-                self.strokes.push(s);
+                // 手写美化：识别为规整图形时替换点集
+                if self.auto_beautify && s.style == StrokeStyle::Pen {
+                    let pts: Vec<(f32, f32)> = s.points.iter().map(|p| (p.x, p.y)).collect();
+                    let kind = recognize(&pts, &RecognitionConfig::default());
+                    if kind != fink_ink::recognition::ShapeKind::Unknown {
+                        let nice = beautify(&pts, kind, 48);
+                        if nice.len() >= 2 {
+                            s.points = nice.into_iter().enumerate()
+                                .map(|(i, (x, y))| StrokePoint::new(x, y, 1.0, i as f32 * 4.0, s.id + i as u64))
+                                .collect();
+                            s.style = StrokeStyle::Shape;
+                            self.status = "已美化手写图形".to_string();
+                        }
+                    }
+                }
+                if s.style == StrokeStyle::Laser {
+                    self.laser_created.insert(s.id, Self::now_ms());
+                }
+                self.doc.current_page_mut().strokes.push(s);
             }
         }
+    }
+
+    /// 切换自动美化
+    pub fn toggle_beautify(&mut self, cx: &mut Context<Self>) {
+        self.auto_beautify = !self.auto_beautify;
+        self.status = if self.auto_beautify { "自动美化：开".to_string() } else { "自动美化：关".to_string() };
+        cx.notify();
     }
 
     fn on_mouse_down_local(&mut self, ev: &MouseDownEvent) {
@@ -360,10 +768,9 @@ impl CanvasView {
     }
 
     fn on_mouse_move_local(&mut self, ev: &MouseMoveEvent) {
-        if self.drawing.is_none() {
+        if self.drawing.is_none() && self.tool != Tool::Eraser {
             return;
         }
-        // 只在按住左键时续笔（ MouseMoveEvent 没有 button 字段，用 drawing 状态判断）
         self.append_point(ev.position.x.as_f32(), ev.position.y.as_f32(), 1.0);
     }
 
@@ -374,19 +781,44 @@ impl CanvasView {
 
 impl Render for CanvasView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        let strokes_snapshot: Vec<Stroke> = self.strokes.clone();
+        // 回放中显示回放帧，否则显示当前页世界坐标笔迹
+        let mut strokes_snapshot: Vec<Stroke> = if let Some(pb) = &self.playback {
+            pb.frames.get(pb.index).cloned().unwrap_or_default()
+        } else {
+            self.doc.current_strokes().to_vec()
+        };
+        // 激光笔墨迹随时间淡出（停留 1 秒后在 1.5 秒内渐隐）
+        let now = Self::now_ms();
+        for s in strokes_snapshot.iter_mut() {
+            if s.style == StrokeStyle::Laser {
+                if let Some(&created) = self.laser_created.get(&s.id) {
+                    s.opacity = 0.5 * fade_alpha(created, now, 1000, 1500);
+                }
+            }
+        }
         let live: Option<Stroke> = self.drawing.clone();
         let cfg = self.pen_cfg;
-        let tool_label = self.tool.label().to_string();
-        let stroke_count = self.strokes.len();
+        let view = self.view;
+        let show_grid = self.show_grid;
         let dark = self.dark_mode;
+        let tool_label = self.tool.label().to_string();
+        let stroke_count = self.stroke_count();
+        let segments = self.last_segments;
+        let page_info = format!("{} / {}", self.doc.current + 1, self.doc.page_count());
+        let status = self.status.clone();
+        let countdown_text = if self.countdown.is_running() {
+            format!(" ⏱{}", self.countdown.display(Self::now_ms()))
+        } else {
+            String::new()
+        };
+        let picked_text = self.last_picked.clone().unwrap_or_default();
 
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(Theme::canvas_bg(dark))
-            // 顶部工具栏
+            // 顶部信息栏
             .child(
                 div()
                     .flex()
@@ -409,7 +841,12 @@ impl Render for CanvasView {
                             .ml(gpui::px(12.))
                             .text_size(gpui::px(12.))
                             .text_color(Theme::muted(dark))
-                            .child(format!("当前：{}　笔迹：{}", tool_label, stroke_count)),
+                            .child(format!(
+                                "工具：{}　笔迹：{}　段：{}　页：{}{}　{}　{}{}",
+                                tool_label, stroke_count, segments, page_info, countdown_text,
+                                picked_text, status,
+                                if show_grid { "网格开" } else { "网格关" }
+                            )),
                     ),
             )
             .child(crate::toolbar::render_toolbar(self, cx))
@@ -421,11 +858,58 @@ impl Render for CanvasView {
                     .bg(Theme::canvas_bg(dark))
                     .child(
                         canvas(
-                            move |_bounds: Bounds<gpui::Pixels>, _window: &mut Window, _cx: &mut App| {
+                            move |bounds: Bounds<gpui::Pixels>, _window: &mut Window, _cx: &mut App| {
                                 let mut rendered: Vec<(gpui::Path<gpui::Pixels>, (f32, f32, f32, f32))> =
                                     Vec::new();
+                                let w = bounds.size.width.as_f32();
+                                let h = bounds.size.height.as_f32();
+
+                                // 背景网格（世界坐标网格线 → 屏幕坐标）
+                                if show_grid {
+                                    let mut spacing = 50.0f32;
+                                    let mut grid = fink_scene::grid_range(w, h, &view, spacing);
+                                    // 限制线数，避免极端缩放下画爆
+                                    let mut guard = 0;
+                                    while (((grid.0 .1 - grid.0 .0) / grid.2) as usize > 300
+                                        || ((grid.1 .1 - grid.1 .0) / grid.2) as usize > 300)
+                                        && guard < 8
+                                    {
+                                        spacing *= 2.0;
+                                        grid = fink_scene::grid_range(w, h, &view, spacing);
+                                        guard += 1;
+                                    }
+                                    let ((gx0, gx1), (gy0, gy1), step) = grid;
+                                    let (gr, gg, gb) = if dark { (0.16, 0.19, 0.24) } else { (0.86, 0.88, 0.91) };
+                                    let mut x = gx0;
+                                    while x <= gx1 {
+                                        let (ax, ay) = view.world_to_screen(x, gy0);
+                                        let (bx, by) = view.world_to_screen(x, gy1);
+                                        let mut b = PathBuilder::stroke(gpui::px(1.0));
+                                        b.move_to(Point { x: gpui::px(ax), y: gpui::px(ay) });
+                                        b.line_to(Point { x: gpui::px(bx), y: gpui::px(by) });
+                                        if let Ok(p) = b.build() {
+                                            rendered.push((p, (gr, gg, gb, 0.55)));
+                                        }
+                                        x += step;
+                                    }
+                                    let mut y = gy0;
+                                    while y <= gy1 {
+                                        let (ax, ay) = view.world_to_screen(gx0, y);
+                                        let (bx, by) = view.world_to_screen(gx1, y);
+                                        let mut b = PathBuilder::stroke(gpui::px(1.0));
+                                        b.move_to(Point { x: gpui::px(ax), y: gpui::px(ay) });
+                                        b.line_to(Point { x: gpui::px(bx), y: gpui::px(by) });
+                                        if let Ok(p) = b.build() {
+                                            rendered.push((p, (gr, gg, gb, 0.55)));
+                                        }
+                                        y += step;
+                                    }
+                                }
+
+                                // 笔迹（世界 → 屏幕）
                                 for s in &strokes_snapshot {
-                                    for seg in stroke_to_paths(s, &cfg) {
+                                    let screen_stroke = view.transform_stroke(s);
+                                    for seg in stroke_to_paths(&screen_stroke, &cfg) {
                                         rendered.push(seg);
                                     }
                                 }
@@ -435,7 +919,8 @@ impl Render for CanvasView {
                                     preview_stroke.points = preview.iter().copied().collect();
                                     let with_prediction =
                                         if preview_stroke.len() >= 2 { preview_stroke } else { live.clone() };
-                                    for seg in stroke_to_paths(&with_prediction, &cfg) {
+                                    let screen_live = view.transform_stroke(&with_prediction);
+                                    for seg in stroke_to_paths(&screen_live, &cfg) {
                                         rendered.push(seg);
                                     }
                                 }
@@ -458,8 +943,14 @@ impl Render for CanvasView {
                     .on_mouse_move(cx.listener(|this, ev, _window, _cx| {
                         this.on_mouse_move_local(ev);
                     }))
-                    .on_mouse_up(MouseButton::Left, cx.listener(|this, ev, _window, _cx| {
-                        this.on_mouse_up_local(ev);
+                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _ev, _window, _cx| {
+                        this.on_mouse_up_local(_ev);
+                    }))
+                    .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
+                        let pos = ev.position;
+                        let (dx, dy) = scroll_delta_xy(&ev.delta);
+                        this.on_scroll(pos.x.as_f32(), pos.y.as_f32(), dx, dy,
+                            ev.modifiers.shift, ev.modifiers.alt, cx);
                     })),
             )
     }

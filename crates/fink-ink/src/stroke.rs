@@ -40,7 +40,7 @@ impl StrokePoint {
 pub enum StrokeStyle {
     /// 硬笔：等宽、清晰
     Pen,
-    /// 软笔：有笔锋、压感明显（Inkeys 强项）
+    /// 软笔：有笔锋、压感明显
     Brush,
     /// 荧光笔：半透明叠加、颜色加深
     Highlighter,

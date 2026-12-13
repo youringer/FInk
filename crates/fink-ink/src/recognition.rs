@@ -1,4 +1,4 @@
-//! 形状识别：矩形、三角形、圆/椭圆（取 ICC-CE 丰富功能之长）
+//! 形状识别：矩形、三角形、圆/椭圆
 //! 纯几何判定，不依赖任何闭源 Ink Analysis 组件。
 
 use crate::geometry::max_deviation_from_line;

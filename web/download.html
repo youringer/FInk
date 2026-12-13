@@ -64,13 +64,13 @@ const MIRRORS = [
 const RELEASE = {
   // 是否已发布 release 资产。未发布时只显示线路检测，不给死链。
   published:false,
-  version:'0.1.0',
+  version:'0.2.0',
   files:[
-    {label:'Windows x64 安装包', asset:'FInk-0.1.0-x64.Setup.exe'},
-    {label:'Windows x64 绿色版', asset:'FInk-0.1.0-x64.zip'},
+    {label:'Windows x64 安装包', asset:'FInk-0.2.0-x64.Setup.exe'},
+    {label:'Windows x64 绿色版', asset:'FInk-0.2.0-x64.zip'},
   ],
   // raw 下载地址模板：{M} 为镜像前缀，{A} 为文件名
-  url:'https://github.com/youringer/FInk/releases/download/v0.1.0/{A}'
+  url:'https://github.com/youringer/FInk/releases/download/v0.2.0/{A}'
 };
 
 function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}

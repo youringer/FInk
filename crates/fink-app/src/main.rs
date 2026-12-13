@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-//! 枫墨 FInk —— 融合 Inkeys 流畅笔迹与 ICC-CE 丰富功能的屏幕批注软件
+//! 枫墨 FInk —— 自研笔迹引擎的屏幕批注软件
 //! Rust + GPUI，自研笔迹引擎，Win32 直采触屏/压感。
 
 use std::time::Duration;
@@ -23,7 +23,7 @@ fn run_gui() -> Result<()> {
 
     let app = application();
     app.run(move |cx: &mut App| {
-        cx.open_window(
+        let _ = cx.open_window(
             WindowOptions {
                 window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::centered(
                     None,
@@ -46,7 +46,7 @@ fn run_gui() -> Result<()> {
                         }
                     }
 
-                    let view = cx.new(|cx| CanvasView::new(Some(pointer_rx)));
+                    let view = cx.new(|_cx| CanvasView::new(Some(pointer_rx)));
                     let view_for_poll = view.clone();
 
                     // 每 8ms 轮询一次触摸/笔事件（GPUI 主循环内，App::spawn 单参数闭包）

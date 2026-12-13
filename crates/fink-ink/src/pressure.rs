@@ -60,7 +60,7 @@ pub fn speed_pen_width(pressure: f32, speed: f32, config: &PenConfig) -> f32 {
 }
 
 /// 触摸模拟压感：根据速度反推一个 0..=1 的"伪压感"
-/// 慢写更粗、快写更细，用于无硬件压感的触摸屏/鼠标（ICC-CE 的模拟压感思路）
+/// 慢写更粗、快写更细，用于无硬件压感的触摸屏/鼠标
 pub fn simulate_pressure_from_speed(speed: f32, speed_reference: f32) -> f32 {
     if speed_reference <= 0.0 {
         return 1.0;

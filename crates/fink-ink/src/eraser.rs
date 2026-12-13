@@ -1,5 +1,5 @@
 //! 橡皮擦：点擦（局部打断笔迹）与笔画擦除
-//! 支持 ICC-CE 的点擦/笔画擦/范围擦，以及 Inkeys 的笔速橡皮思路。
+//! 支持点擦/笔画擦/范围擦，以及按笔速自动调整橡皮粗细。
 
 use crate::stroke::Stroke;
 
@@ -57,7 +57,7 @@ pub fn erase_by_point(
         .collect()
 }
 
-/// 笔画擦除：命中任意点即整条删除（ICC-CE 的"按笔画擦除"）
+/// 笔画擦除：命中任意点即整条删除
 pub fn erase_by_stroke(strokes: &[Stroke], ex: f32, ey: f32, radius: f32) -> Vec<usize> {
     strokes
         .iter()
@@ -73,7 +73,7 @@ pub fn erase_by_stroke(strokes: &[Stroke], ex: f32, ey: f32, radius: f32) -> Vec
         .collect()
 }
 
-/// 笔速橡皮半径：笔越快橡皮越细（Inkeys 思路）
+/// 笔速橡皮半径：笔越快橡皮越细
 pub fn speed_eraser_radius(base: f32, speed: f32, reference: f32) -> f32 {
     if reference <= 0.0 {
         return base;

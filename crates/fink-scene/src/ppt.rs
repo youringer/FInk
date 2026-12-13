@@ -1,8 +1,8 @@
-//! PPT 联动抽象层（取 ICC-CE / Inkeys 之长）
+//! PPT 联动抽象层
 //!
 //! 三种联动架构统一到 PptController trait：
 //! - Com：Office Interop 风格 COM
-//! - Rot：Running Object Table 连接（Inkeys 特色，COM 注册损坏也能连）
+//! - Rot：Running Object Table 连接（COM 注册损坏时仍可连接）
 //! - Agent：独立进程代理
 //!
 //! 本模块先定义接口与状态机；具体 Win32/COM 实现在 fink-platform 后续补齐。

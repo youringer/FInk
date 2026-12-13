@@ -80,10 +80,10 @@ mod tests {
             latest: "0.2.0".into(),
             releases: vec![
                 UpdateRelease {
-                    version: "0.1.0".into(),
-                    tag: "v0.1.0".into(),
+                    version: "0.2.0".into(),
+                    tag: "v0.2.0".into(),
                     channel: UpdateChannel::Stable,
-                    asset: "fink-0.1.0-x64.zip".into(),
+                    asset: "fink-0.2.0-x64.zip".into(),
                     sha256: "abc".into(),
                     size: 100,
                     notes: String::new(),
