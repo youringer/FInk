@@ -107,6 +107,10 @@ pub struct CanvasView {
     shape_anchor: Option<(f32, f32)>,
     /// 几何工具当前终点（移动时更新）
     last_shape_end: Option<(f32, f32)>,
+    /// 重做栈（撤销的笔迹暂存于此）
+    redo_stack: Vec<Stroke>,
+    /// 深浅色主题
+    pub dark_mode: bool,
 }
 
 impl CanvasView {
@@ -124,6 +128,8 @@ impl CanvasView {
             last_segments: 0,
             shape_anchor: None,
             last_shape_end: None,
+            redo_stack: Vec::new(),
+            dark_mode: false,
         }
     }
 
@@ -144,12 +150,36 @@ impl CanvasView {
     }
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
-        self.strokes.pop();
+        if let Some(s) = self.strokes.pop() {
+            self.redo_stack.push(s);
+            cx.notify();
+        }
+    }
+
+    pub fn redo(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.redo_stack.pop() {
+            self.strokes.push(s);
+            cx.notify();
+        }
+    }
+
+    /// 新落笔时清空重做栈（分支后旧的重做历史失效）
+    fn invalidate_redo(&mut self) {
+        self.redo_stack.clear();
+    }
+
+    pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.dark_mode = !self.dark_mode;
         cx.notify();
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        self.strokes.clear();
+        if !self.strokes.is_empty() {
+            // 清屏整体入撤销栈：用最后一条承载标记不可行，改为逐条压回
+            // 这里简单处理：清屏不可撤销，但清空 redo
+            self.strokes.clear();
+        }
+        self.redo_stack.clear();
         self.drawing = None;
         self.shape_anchor = None;
         self.last_shape_end = None;
@@ -209,6 +239,7 @@ impl CanvasView {
     }
 
     fn begin_stroke(&mut self, x: f32, y: f32, pressure: f32) {
+        self.invalidate_redo();
         if self.tool.is_shape() {
             // 几何工具：记录起点，预览由 points_to_strokes 逐帧生成
             self.shape_anchor = Some((x, y));
@@ -348,12 +379,13 @@ impl Render for CanvasView {
         let cfg = self.pen_cfg;
         let tool_label = self.tool.label().to_string();
         let stroke_count = self.strokes.len();
+        let dark = self.dark_mode;
 
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(Theme::canvas_bg())
+            .bg(Theme::canvas_bg(dark))
             // 顶部工具栏
             .child(
                 div()
@@ -362,21 +394,21 @@ impl Render for CanvasView {
                     .gap(gpui::px(10.))
                     .px(gpui::px(14.))
                     .py(gpui::px(10.))
-                    .bg(Theme::toolbar_bg())
+                    .bg(Theme::toolbar_bg(dark))
                     .border_b_1()
-                    .border_color(Theme::toolbar_border())
+                    .border_color(Theme::toolbar_border(dark))
                     .child(
                         div()
                             .text_size(gpui::px(14.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(Theme::ink())
+                            .text_color(Theme::ink(dark))
                             .child("枫墨 FInk"),
                     )
                     .child(
                         div()
                             .ml(gpui::px(12.))
                             .text_size(gpui::px(12.))
-                            .text_color(Theme::muted())
+                            .text_color(Theme::muted(dark))
                             .child(format!("当前：{}　笔迹：{}", tool_label, stroke_count)),
                     ),
             )
@@ -386,7 +418,7 @@ impl Render for CanvasView {
                 div()
                     .flex_1()
                     .relative()
-                    .bg(Theme::canvas_bg())
+                    .bg(Theme::canvas_bg(dark))
                     .child(
                         canvas(
                             move |_bounds: Bounds<gpui::Pixels>, _window: &mut Window, _cx: &mut App| {

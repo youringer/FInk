@@ -1,32 +1,33 @@
 //! 枫墨主题：中性墨色 + 单一朱砂强调色，无渐变无发光（反 AI 审美）
+//! 深浅两套配色，由 dark 布尔切换。
 
 use gpui::Rgba;
 
-/// 工具栏/画布配色（浅色）
+/// 工具栏/画布配色
 pub struct Theme;
 
 impl Theme {
-    pub fn ink() -> Rgba {
-        gpui::rgb(0x1f2430)
+    pub fn ink(dark: bool) -> Rgba {
+        if dark { gpui::rgb(0xe8ecf2) } else { gpui::rgb(0x1f2430) }
     }
-    pub fn muted() -> Rgba {
-        gpui::rgb(0x6b7280)
+    pub fn muted(dark: bool) -> Rgba {
+        if dark { gpui::rgb(0x9aa5b4) } else { gpui::rgb(0x6b7280) }
     }
-    pub fn toolbar_bg() -> Rgba {
-        gpui::rgba(0xf5_ffffff)
+    pub fn toolbar_bg(dark: bool) -> Rgba {
+        if dark { gpui::rgba(0xff_1c222b) } else { gpui::rgba(0xff_f5f7fa) }
     }
-    pub fn toolbar_border() -> Rgba {
-        gpui::rgb(0xe3e7ed)
+    pub fn toolbar_border(dark: bool) -> Rgba {
+        if dark { gpui::rgb(0x2c3542) } else { gpui::rgb(0xe3e7ed) }
     }
-    pub fn accent() -> Rgba {
-        // 朱砂红，批注场景的经典强调色
+    pub fn accent(_dark: bool) -> Rgba {
+        // 朱砂红，深浅主题共用
         gpui::rgb(0xc0392b)
     }
-    pub fn canvas_bg() -> Rgba {
-        gpui::rgb(0xfafbfc)
+    pub fn canvas_bg(dark: bool) -> Rgba {
+        if dark { gpui::rgb(0x14181f) } else { gpui::rgb(0xfafbfc) }
     }
-    pub fn selected_tool_bg() -> Rgba {
-        gpui::rgba(0x26c0392b)
+    pub fn selected_tool_bg(dark: bool) -> Rgba {
+        if dark { gpui::rgba(0x38c0392b) } else { gpui::rgba(0x26c0392b) }
     }
 }
 

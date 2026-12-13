@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>枫墨 FInk — 让屏幕上的书写行云流水</title>
-<meta name="description" content="枫墨 FInk：融合 Inkeys 流畅笔迹与 ICC-CE 丰富功能的开源屏幕批注软件。Rust + GPUI 自研绘图引擎，支持触屏与压感。">
+<meta name="description" content="枫墨 FInk：流畅跟手、功能完整的开源屏幕批注软件。Rust + GPUI 自研绘图引擎，支持触屏与压感。">
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -22,33 +22,34 @@
 <div class="wrap">
   <div class="hero">
     <h1>让屏幕上的书写<em>行云流水</em></h1>
-    <p>开源免费 · 桌面批注 · 自由白板 · PPT 演示标注。取 Inkeys 的流畅与动效，融 ICC-CE 的丰富功能，以 Rust + GPUI 自研绘图引擎重新打造。</p>
+    <p>开源免费 · 桌面批注 · 自由白板 · PPT 演示标注。自研 Rust + GPUI 绘图引擎，流畅手感与完整功能兼得。</p>
     <div class="buttons">
       <a class="btn primary" href="download.html">下载枫墨</a>
       <a class="btn" href="docs/index.html">阅读文档</a>
       <a class="btn" href="https://github.com/youringer/FInk">GitHub</a>
     </div>
+    <img class="hero-shot" src="assets/hero.svg" alt="枫墨屏幕批注界面示意：在文档上圈画批注，顶部浮动工具栏">
   </div>
 
   <section id="scenes">
     <h2>从桌面到课堂，落笔即写</h2>
     <p class="lead">无论是讲解文档、开会讨论、放映幻灯片还是板书推演，枫墨都能随时落笔、自由书写。</p>
     <div class="scene">
-      <div class="art">桌面批注 · 冻结画面后在任意窗口上书写</div>
+      <div class="art"><img src="assets/scene-annotate.svg" alt="屏幕批注界面示意"></div>
       <div>
         <h3>屏幕批注</h3>
         <p>在屏幕任意位置书写，圈画重点。冻结画面后暂停背景，用荧光笔和激光笔讲解；取消冻结后墨迹留在原位，下层应用照常操作。</p>
       </div>
     </div>
     <div class="scene">
-      <div class="art">PPT 联动 · 墨迹随页切换</div>
+      <div class="art"><img src="assets/scene-ppt.svg" alt="PPT 放映标注界面示意"></div>
       <div>
         <h3>PPT 放映标注</h3>
         <p>放映时自动进入联动模式，墨迹按页保存、翻回即恢复。支持 COM / ROT / Agent 三种联动架构，兼容 PowerPoint 与 WPS。</p>
       </div>
     </div>
     <div class="scene">
-      <div class="art">自由白板 · 无限画布与多页</div>
+      <div class="art"><img src="assets/scene-whiteboard.svg" alt="无限白板界面示意"></div>
       <div>
         <h3>无限白板</h3>
         <p>无限画布、多页板书、点阵与网格背景。几何工具、形状识别、多指缩放平移，让推演与作图顺手自然。</p>
@@ -76,11 +77,11 @@
 
 <div class="wrap">
   <section id="features">
-    <h2>取长补短，不背包袱</h2>
-    <p class="lead">枫墨不是对任何一款软件的照搬，而是独立重写的第三代词迹工具。</p>
+    <h2>为长期演进而设计</h2>
+    <p class="lead">枫墨完全自研，不依赖任何第三方闭源墨迹组件，每个功能都由自己定义与实现。</p>
     <div class="grid">
-      <div class="card"><div class="idx">来自 INKEYS</div><h3>流畅与动效</h3><p>跟手的笔迹、可打断的回弹动画、克制的美观界面、超级置顶。</p></div>
-      <div class="card"><div class="idx">来自 ICC-CE</div><h3>丰富功能</h3><p>教学工具、插件生态、PPT 联动、时间胶囊、几何与形状识别。</p></div>
+      <div class="card"><div class="idx">手感</div><h3>流畅与动效</h3><p>跟手的笔迹、可打断的回弹动画、克制的美观界面、超级置顶。</p></div>
+      <div class="card"><div class="idx">功能</div><h3>完整覆盖</h3><p>教学工具、插件生态、PPT 联动、时间胶囊、几何与形状识别。</p></div>
       <div class="card"><div class="idx">自研内核</div><h3>Rust + GPUI</h3><p>自研绘图引擎，模块化架构，可单测、可回归，长期演进。</p></div>
       <div class="card"><div class="idx">开放</div><h3>GPL-3.0</h3><p>开源免费，源代码公开，社区共建。</p></div>
     </div>

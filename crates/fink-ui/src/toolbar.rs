@@ -33,9 +33,9 @@ pub fn render_toolbar(
         .gap(px(6.))
         .px(px(12.))
         .py(px(8.))
-        .bg(Theme::toolbar_bg())
+        .bg(Theme::toolbar_bg(view.dark_mode))
         .border_1()
-        .border_color(Theme::toolbar_border())
+        .border_color(Theme::toolbar_border(view.dark_mode))
         .rounded(px(10.));
 
     for (tool, label) in tools {
@@ -46,8 +46,8 @@ pub fn render_toolbar(
             .px(px(10.))
             .py(px(5.))
             .rounded(px(6.))
-            .bg(if active { Theme::selected_tool_bg() } else { rgba(0x00_000000) })
-            .text_color(if active { Theme::accent() } else { Theme::muted() })
+            .bg(if active { Theme::selected_tool_bg(view.dark_mode) } else { rgba(0x00_000000) })
+            .text_color(if active { Theme::accent(view.dark_mode) } else { Theme::muted(view.dark_mode) })
             .text_size(px(12.))
             .child(label)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _ev, _w, cx| {
@@ -67,7 +67,7 @@ pub fn render_toolbar(
                 .rounded(px(8.))
                 .bg(rgba(c))
                 .border_1()
-                .border_color(if view.color == c { Theme::accent() } else { Theme::toolbar_border() })
+                .border_color(if view.color == c { Theme::accent(view.dark_mode) } else { Theme::toolbar_border(view.dark_mode) })
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _ev, _w, cx| {
                     this.set_color(c, cx);
                 })),
@@ -80,9 +80,19 @@ pub fn render_toolbar(
             .px(px(10.))
             .py(px(5.))
             .text_size(px(12.))
-            .text_color(Theme::muted())
+            .text_color(Theme::muted(view.dark_mode))
             .child("撤销")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.undo(cx))),
+    )
+    .child(
+        div()
+            .id("redo")
+            .px(px(10.))
+            .py(px(5.))
+            .text_size(px(12.))
+            .text_color(Theme::muted(view.dark_mode))
+            .child("重做")
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.redo(cx))),
     )
     .child(
         div()
@@ -90,8 +100,18 @@ pub fn render_toolbar(
             .px(px(10.))
             .py(px(5.))
             .text_size(px(12.))
-            .text_color(Theme::muted())
+            .text_color(Theme::muted(view.dark_mode))
             .child("清屏")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.clear(cx))),
+    )
+    .child(
+        div()
+            .id("theme")
+            .px(px(10.))
+            .py(px(5.))
+            .text_size(px(12.))
+            .text_color(Theme::muted(view.dark_mode))
+            .child(if view.dark_mode { "浅色" } else { "深色" })
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.toggle_theme(cx))),
     )
 }

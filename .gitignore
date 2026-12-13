@@ -4,9 +4,12 @@
 *.exe
 *.pdb
 
-# 本地配置
+# 本地配置与临时产物
 local.toml
 *.log
+/.wrangler/
+/tmp/
+/web-preview.png
 
 # 系统
 Thumbs.db

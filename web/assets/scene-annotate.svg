@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 440" role="img" aria-label="屏幕批注场景">
+  <title>屏幕批注</title>
+  <desc>在任意窗口上直接书写圈画</desc>
+  <rect width="800" height="440" fill="#f4f6f8"/>
+  <rect x="40" y="30" width="720" height="380" rx="10" fill="#ffffff" stroke="#d8dde4" stroke-width="1.5"/>
+  <rect x="40" y="30" width="720" height="38" rx="10" fill="#eef1f4"/>
+  <circle cx="62" cy="49" r="5" fill="#c9cfd8"/>
+  <rect x="90" y="43" width="180" height="12" rx="4" fill="#d8dde4"/>
+  <rect x="80" y="100" width="300" height="16" rx="4" fill="#2b3240"/>
+  <rect x="80" y="132" width="520" height="10" rx="4" fill="#dde2e8"/>
+  <rect x="80" y="156" width="470" height="10" rx="4" fill="#dde2e8"/>
+  <rect x="80" y="180" width="380" height="10" rx="4" fill="#dde2e8"/>
+  <path d="M74 94 C 200 88, 380 90, 400 100 C 410 108, 400 88, 380 84 C 250 76, 110 80, 80 86 Z" fill="#c0392b" opacity="0.8"/>
+  <path d="M560 130 C 600 160, 640 190, 690 220" stroke="#2563eb" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M690 220 L 674 208 M690 220 L 676 212" stroke="#2563eb" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <g transform="translate(230,300)">
+    <rect width="340" height="48" rx="12" fill="#ffffff" stroke="#d8dde4" stroke-width="1.5"/>
+    <circle cx="30" cy="24" r="12" fill="#f2e3e0"/>
+    <path d="M30 16 L30 32 M22 24 L38 24" stroke="#c0392b" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="70" cy="24" r="12" fill="#e7effb"/>
+    <path d="M64 28 L70 18 L76 28" stroke="#2563eb" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <circle cx="110" cy="24" r="12" fill="#e6f5ec"/>
+    <path d="M104 24 L116 24" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="140" y1="12" x2="140" y2="36" stroke="#eceff3" stroke-width="1.5"/>
+    <circle cx="170" cy="24" r="12" fill="#1f2430"/><circle cx="202" cy="24" r="12" fill="#c0392b"/><circle cx="234" cy="24" r="12" fill="#2563eb"/>
+    <circle cx="278" cy="24" r="12" fill="#eceff3"/>
+    <path d="M272 24 L284 24 M278 18 L278 30" stroke="#5b6472" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="310" cy="24" r="12" fill="#eceff3"/>
+    <path d="M304 24 L316 24" stroke="#5b6472" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>
