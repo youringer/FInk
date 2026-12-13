@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>枫墨 FInk — 让屏幕上的书写行云流水</title>
+<meta name="description" content="枫墨 FInk：融合 Inkeys 流畅笔迹与 ICC-CE 丰富功能的开源屏幕批注软件。Rust + GPUI 自研绘图引擎，支持触屏与压感。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <div class="brand"><span class="mark">墨</span>枫墨 FInk</div>
+  <nav>
+    <a href="#scenes">场景</a>
+    <a href="#features">功能</a>
+    <a href="download.html">下载</a>
+    <a href="docs/index.html">文档</a>
+    <a class="cta" href="download.html">立即下载</a>
+  </nav>
+</div></header>
+
+<div class="wrap">
+  <div class="hero">
+    <h1>让屏幕上的书写<em>行云流水</em></h1>
+    <p>开源免费 · 桌面批注 · 自由白板 · PPT 演示标注。取 Inkeys 的流畅与动效，融 ICC-CE 的丰富功能，以 Rust + GPUI 自研绘图引擎重新打造。</p>
+    <div class="buttons">
+      <a class="btn primary" href="download.html">下载枫墨</a>
+      <a class="btn" href="docs/index.html">阅读文档</a>
+      <a class="btn" href="https://github.com/youringer/FInk">GitHub</a>
+    </div>
+  </div>
+
+  <section id="scenes">
+    <h2>从桌面到课堂，落笔即写</h2>
+    <p class="lead">无论是讲解文档、开会讨论、放映幻灯片还是板书推演，枫墨都能随时落笔、自由书写。</p>
+    <div class="scene">
+      <div class="art">桌面批注 · 冻结画面后在任意窗口上书写</div>
+      <div>
+        <h3>屏幕批注</h3>
+        <p>在屏幕任意位置书写，圈画重点。冻结画面后暂停背景，用荧光笔和激光笔讲解；取消冻结后墨迹留在原位，下层应用照常操作。</p>
+      </div>
+    </div>
+    <div class="scene">
+      <div class="art">PPT 联动 · 墨迹随页切换</div>
+      <div>
+        <h3>PPT 放映标注</h3>
+        <p>放映时自动进入联动模式，墨迹按页保存、翻回即恢复。支持 COM / ROT / Agent 三种联动架构，兼容 PowerPoint 与 WPS。</p>
+      </div>
+    </div>
+    <div class="scene">
+      <div class="art">自由白板 · 无限画布与多页</div>
+      <div>
+        <h3>无限白板</h3>
+        <p>无限画布、多页板书、点阵与网格背景。几何工具、形状识别、多指缩放平移，让推演与作图顺手自然。</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="band"><div class="wrap"><section>
+  <h2>每一笔，都跟得上思路</h2>
+  <p class="lead">自研笔迹内核 + GPUI 渲染外壳，实时平滑、笔锋、墨迹预测与压感处理，把流畅掌握在自己手里。</p>
+  <div class="features">
+    <li>实时平滑与手抖修正（Chaikin + Catmull-Rom）</li>
+    <li>压感与速度笔锋，软笔提按自然</li>
+    <li>墨迹预测，落笔跟手、降低延迟</li>
+    <li>硬笔 / 软笔 / 荧光笔 / 激光笔</li>
+    <li>几何工具：直线、箭头、虚线、平行线、矩形、圆、椭圆、坐标系</li>
+    <li>智能识别：拉直、端点吸附、形状识别</li>
+    <li>笔速橡皮、手掌橡皮、点擦 / 笔画擦</li>
+    <li>Win32 直采触屏 / 手写笔 / 数位板，支持压感与合并采样</li>
+    <li>UIA 超级置顶，可覆盖任务管理器与锁屏</li>
+    <li>自更新系统，多加速源自动择优与回退</li>
+  </div>
+</section></div></div>
+
+<div class="wrap">
+  <section id="features">
+    <h2>取长补短，不背包袱</h2>
+    <p class="lead">枫墨不是对任何一款软件的照搬，而是独立重写的第三代词迹工具。</p>
+    <div class="grid">
+      <div class="card"><div class="idx">来自 INKEYS</div><h3>流畅与动效</h3><p>跟手的笔迹、可打断的回弹动画、克制的美观界面、超级置顶。</p></div>
+      <div class="card"><div class="idx">来自 ICC-CE</div><h3>丰富功能</h3><p>教学工具、插件生态、PPT 联动、时间胶囊、几何与形状识别。</p></div>
+      <div class="card"><div class="idx">自研内核</div><h3>Rust + GPUI</h3><p>自研绘图引擎，模块化架构，可单测、可回归，长期演进。</p></div>
+      <div class="card"><div class="idx">开放</div><h3>GPL-3.0</h3><p>开源免费，源代码公开，社区共建。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>现在开始书写</h2>
+    <p class="lead">下载页提供多个加速源，自动选择最快线路。</p>
+    <div class="buttons" style="justify-content:flex-start">
+      <a class="btn primary" href="download.html">前往下载</a>
+      <a class="btn" href="docs/guide.html">快速上手</a>
+    </div>
+  </section>
+</div>
+
+<footer><div class="wrap">
+  <div>枫墨 FInk · 开源屏幕批注软件 · GPL-3.0</div>
+  <div><a href="https://github.com/youringer/FInk">GitHub</a> · <a href="docs/index.html">文档</a> · <a href="download.html">下载</a></div>
+</div></footer>
+</body>
+</html>

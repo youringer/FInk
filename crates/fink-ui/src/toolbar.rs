@@ -15,11 +15,20 @@ pub fn render_toolbar(
         (Tool::Brush, "软笔"),
         (Tool::Highlighter, "荧光"),
         (Tool::Laser, "激光"),
+        (Tool::Line, "直线"),
+        (Tool::Arrow, "箭头"),
+        (Tool::Dashed, "虚线"),
+        (Tool::Parallel, "平行线"),
+        (Tool::Rectangle, "矩形"),
+        (Tool::Circle, "正圆"),
+        (Tool::Ellipse, "椭圆"),
+        (Tool::Axis2D, "坐标系"),
         (Tool::Eraser, "橡皮"),
     ];
 
     let mut bar = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(px(6.))
         .px(px(12.))

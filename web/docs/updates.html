@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>安装与更新通道 · 枫墨 FInk</title><link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap"><div class="brand"><a class="brand" href="index.html" style="color:inherit"><span class="mark">墨</span>枫墨 FInk</a></div><nav><a href="../download.html">下载</a><a href="faq.html">FAQ</a></nav></div></header>
+<div class="wrap docs-layout">
+<aside class="sidebar"><h4>文档</h4>
+  <a href="index.html">总览</a><a href="guide.html">快速开始</a><a href="features.html">功能说明</a>
+  <a href="gestures.html">手势与快捷键</a><a href="faq.html">常见问题</a>
+  <a class="active" href="updates.html">更新通道</a><a href="build.html">从源码构建</a>
+</aside>
+<main class="doc">
+  <h1>安装与更新通道</h1>
+  <h2>该选哪个通道</h2>
+  <table>
+    <tr><th>通道</th><th>说明</th><th>适合</th></tr>
+    <tr><td>正式版 Stable</td><td>发布频率最低，经过充分收敛</td><td>课堂、日常批注（推荐）</td></tr>
+    <tr><td>预览版 Preview</td><td>不含 pre-release，比 Beta 更收敛</td><td>想较早用上稳定新功能</td></tr>
+    <tr><td>测试版 Beta</td><td>更新最快、修复及时</td><td>尝鲜、反馈问题</td></tr>
+    <tr><td>每日构建 Nightly</td><td>未经测试的构建产物</td><td>开发调试，请勿用于正式课堂</td></tr>
+  </table>
+  <h2>加速源</h2>
+  <p>下载页与自更新系统共用同一组加速线路，按延迟自动择优、失败自动回退：</p>
+  <ol>
+    <li><b>官方 CDN</b>（fink.148368.xyz）— 最快， Cloudflare 托管；</li>
+    <li><b>v4 加速</b>（v4.gh-proxy.org）；</li>
+    <li><b>gh 加速</b>（gh-proxy.org）；</li>
+    <li><b>GitHub 直连</b> — 最后回退。</li>
+  </ol>
+  <h2>更新机制</h2>
+  <p>程序启动后低频检查更新：拉取 <code>manifest.json</code> → 对比本地版本 → 若有新版本，下载对应资源并校验 SHA-256 → 校验通过后提示安装。下载缓存位于 <code>E:/FInk/updates/cache</code>。</p>
+  <p>清单记录了版本号、通道、Release tag、资源名、SHA-256、大小与更新说明。发布时需用真实 SHA-256 替换清单中的占位值。</p>
+  <h2>静默更新</h2>
+  <p>可配置在指定时段（如 06:00–22:00）静默下载更新，避免教学过程中弹出打扰。（规划中）</p>
+</main>
+</div>
+<footer><div class="wrap"><div>枫墨 FInk · GPL-3.0</div></div></footer>
+</body>
+</html>

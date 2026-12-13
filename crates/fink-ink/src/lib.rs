@@ -15,9 +15,11 @@ pub mod geometry;
 pub mod recognition;
 pub mod eraser;
 pub mod stroke_model;
+pub mod shapes;
 
 pub use stroke::{Stroke, StrokePoint, StrokeStyle, PointId};
 pub use smoothing::{smooth_stroke, SmoothConfig};
 pub use pressure::{pressure_width, speed_pen_width, PenConfig};
 pub use stroke_model::{StrokeModeler, ModelerConfig};
 pub use eraser::{erase_by_point, erase_by_stroke, EraseResult};
+pub use shapes::ShapeTool;

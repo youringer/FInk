@@ -1,0 +1,9 @@
+# Cloudflare Pages 配置：枫墨 FInk 官网
+# 域名：fink.148368.xyz（在 Cloudflare DNS 托管）
+# 部署：npx wrangler pages deploy web --project-name=fink-site --branch=main
+name = "fink-site"
+compatibility_date = "2026-12-13"
+pages_build_output_dir = "web"
+
+# 自定义域名在 Cloudflare Dashboard 的 Pages → Custom domains 添加 fink.148368.xyz
+# 或用 API：见 scripts/deploy-cloudflare.md

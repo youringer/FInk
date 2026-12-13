@@ -6,6 +6,7 @@ members = [
     "crates/fink-render",
     "crates/fink-ui",
     "crates/fink-scene",
+    "crates/fink-updater",
     "crates/fink-app",
 ]
 

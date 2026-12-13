@@ -7,6 +7,8 @@
 pub mod pointer;
 pub mod win32_input;
 pub mod window_ctl;
+pub mod uia;
 
 pub use pointer::{PointerDevice, PointerEvent, PointerPhase};
 pub use win32_input::{channel, install, uninstall, PointerReceiver};
+pub use uia::{apply_topmost, diagnose, is_topmost, TopmostLevel, UiaStatus};

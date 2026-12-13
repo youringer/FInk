@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>下载 · 枫墨 FInk</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <div class="brand"><a class="brand" href="index.html" style="color:inherit"><span class="mark">墨</span>枫墨 FInk</a></div>
+  <nav>
+    <a href="index.html">首页</a>
+    <a href="docs/index.html">文档</a>
+    <a href="https://github.com/youringer/FInk">GitHub</a>
+  </nav>
+</div></header>
+
+<div class="wrap">
+  <section>
+    <h1 style="font-size:38px;margin:20px 0 8px">下载枫墨 FInk</h1>
+    <p class="lead">页面会自动检测各下载加速线路，为你标注当前最快的通道。选择对应版本即可下载。</p>
+
+    <div id="mirrors">
+      <div class="mirror-row"><div><div class="name">正在检测加速线路…</div><div class="desc">请稍候</div></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>选择版本</h2>
+    <p class="lead">与 ICC-CE 类似，提供多个更新通道。日常使用推荐正式版；想第一时间体验新功能可选 Beta。</p>
+    <div class="grid">
+      <div class="card"><div class="idx">推荐</div><h3>正式版 Stable</h3><p>最稳定，发布频率最低，适合课堂与日常批注。</p></div>
+      <div class="card"><div class="idx">预览</div><h3>预览版 Preview</h3><p>含已收敛的新功能，比 Beta 更稳。</p></div>
+      <div class="card"><div class="idx">尝鲜</div><h3>测试版 Beta</h3><p>更新最快，修复及时，可能含未完善功能。</p></div>
+      <div class="card"><div class="idx">开发</div><h3>每日构建 Nightly</h3><p>未经测试，请勿用于正式课堂。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>安装后的下一步</h2>
+    <p class="lead">第一次使用请阅读快速开始；手势与防误触见手势设置；配合 PPT 使用见联动指南。</p>
+    <div class="buttons" style="justify-content:flex-start">
+      <a class="btn" href="docs/guide.html">快速开始</a>
+      <a class="btn" href="docs/features.html">功能说明</a>
+      <a class="btn" href="docs/faq.html">常见问题</a>
+    </div>
+  </section>
+</div>
+
+<footer><div class="wrap">
+  <div>枫墨 FInk · GPL-3.0</div>
+  <div><a href="index.html">首页</a> · <a href="docs/index.html">文档</a></div>
+</div></footer>
+
+<script>
+// 加速线路：与 fink-updater 的默认源保持一致
+const MIRRORS = [
+  {name:'fink-cdn',   desc:'官方 CDN · fink.148368.xyz',   test:'https://fink.148368.xyz/', wrap:u=>'https://fink.148368.xyz/mirror/'+u},
+  {name:'v4 加速',    desc:'v4.gh-proxy.org',              test:'https://v4.gh-proxy.org/https://github.com/youringer/FInk/raw/main/README.md', wrap:u=>'https://v4.gh-proxy.org/'+u},
+  {name:'gh 加速',    desc:'gh-proxy.org',                 test:'https://gh-proxy.org/https://github.com/youringer/FInk/raw/main/README.md', wrap:u=>'https://gh-proxy.org/'+u},
+  {name:'GitHub 直连', desc:'github.com',                   test:'https://github.com/youringer/FInk/raw/main/README.md', wrap:u=>u},
+];
+const RELEASE = {
+  // 是否已发布 release 资产。未发布时只显示线路检测，不给死链。
+  published:false,
+  version:'0.1.0',
+  files:[
+    {label:'Windows x64 安装包', asset:'FInk-0.1.0-x64.Setup.exe'},
+    {label:'Windows x64 绿色版', asset:'FInk-0.1.0-x64.zip'},
+  ],
+  // raw 下载地址模板：{M} 为镜像前缀，{A} 为文件名
+  url:'https://github.com/youringer/FInk/releases/download/v0.1.0/{A}'
+};
+
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+async function probe(m){
+  const t0=performance.now();
+  try{
+    const ctl=new AbortController();
+    const timer=setTimeout(()=>ctl.abort(),6000);
+    await fetch(m.test,{method:'GET',mode:'no-cors',signal:ctl.signal,cache:'no-store'});
+    clearTimeout(timer);
+    return Math.round(performance.now()-t0);
+  }catch(e){return null;}
+}
+
+function renderRows(results){
+  const box=document.getElementById('mirrors');
+  const ok=results.filter(r=>r.ms!==null).sort((a,b)=>a.ms-b.ms);
+  const fastest=ok.length?ok[0].m.name:null;
+  let html='';
+  for(const r of results){
+    const ms=r.ms;
+    const tag=ms===null?'<span class="badge" style="opacity:.6">不可用</span>'
+      :(r.m.name===fastest?'<span class="badge">最快</span>':'<span class="badge" style="opacity:.75">'+ms+' ms</span>');
+    let links='';
+    if(RELEASE.published){
+      for(const f of RELEASE.files){
+        const raw=RELEASE.url.replace('{A}',encodeURIComponent(f.asset));
+        const url=r.m.wrap?r.m.wrap(raw):raw;
+        links+='<a class="btn" style="padding:6px 14px;font-size:13px;margin-left:8px" href="'+esc(url)+'">'+esc(f.label)+'</a>';
+      }
+    } else {
+      links='<span class="desc">首个版本打包中，即将开放下载</span>';
+    }
+    html+='<div class="mirror-row"><div><div class="name">'+esc(r.m.name)+' '+tag+'</div>'+
+      '<div class="desc">'+esc(r.m.desc)+(ms!==null?' · '+ms+' ms':'')+'</div></div><div>'+links+'</div></div>';
+  }
+  box.innerHTML=html;
+}
+
+async function main(){
+  const rows=MIRRORS.map(m=>({m,ms:null}));
+  renderRows(rows);
+  await Promise.all(rows.map(async r=>{r.ms=await probe(r.m);renderRows(rows);}));
+}
+main();
+</script>
+</body>
+</html>

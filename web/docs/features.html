@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>功能说明 · 枫墨 FInk</title><link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap"><div class="brand"><a class="brand" href="index.html" style="color:inherit"><span class="mark">墨</span>枫墨 FInk</a></div><nav><a href="../download.html">下载</a><a href="guide.html">快速开始</a></nav></div></header>
+<div class="wrap docs-layout">
+<aside class="sidebar">
+  <h4>文档</h4>
+  <a href="index.html">总览</a><a href="guide.html">快速开始</a>
+  <a class="active" href="features.html">功能说明</a><a href="gestures.html">手势与快捷键</a>
+  <a href="faq.html">常见问题</a><a href="updates.html">更新通道</a><a href="build.html">从源码构建</a>
+</aside>
+<main class="doc">
+  <h1>功能说明</h1>
+  <p class="lead">枫墨取 Inkeys 的流畅与 ICC-CE 的丰富功能，独立重写。以下功能按模块列出，部分为路线图中的规划项。</p>
+
+  <h2 id="ink">笔迹引擎</h2>
+  <ul>
+    <li><b>实时平滑</b>：去噪 + Chaikin 角切割 + Catmull-Rom 插值，落笔用轻量预览、抬笔用高质量重算。</li>
+    <li><b>压感与笔锋</b>：真实硬件压感；无压感设备按速度模拟；速度笔锋让快写变细、慢写变粗。</li>
+    <li><b>墨迹预测</b>：按近期速度外推笔尖，降低输入延迟，高刷屏更跟手。</li>
+    <li><b>笔型</b>：硬笔、软笔、荧光笔（半透明叠加）、激光笔（随写随隐）。</li>
+    <li><b>橡皮</b>：点擦（局部打断）、笔画擦（整条删除）、范围擦、笔速橡皮、手掌橡皮。</li>
+  </ul>
+
+  <h2 id="geometry">几何工具</h2>
+  <p>两点锚定绘制：直线、虚线、箭头、平行线、矩形、正圆、椭圆、平面直角坐标系。</p>
+  <p>智能辅助：直线/停顿拉直、端点吸附、形状识别（矩形 / 三角形 / 圆 / 椭圆，规划同心圆与相切圆）、手写美化。</p>
+
+  <h2 id="input">输入设备</h2>
+  <p>鼠标、触摸屏、主动式电容笔、数位板。绕开 GPUI 上游触摸缺口，直接用 Win32 <code>WM_POINTER</code> 与 <code>GetPointerPenInfo</code> 采集压感、倾斜与合并采样。</p>
+  <p>防误触：掌压屏蔽（忽略大面积触点）、仅笔书写（忽略手指，只收电容笔）。</p>
+
+  <h2 id="topmost">置顶与系统能力</h2>
+  <h3>UIA 超级置顶</h3>
+  <p>以 <code>uiAccess="true"</code> 清单 + Authenticode 签名 + 受保护安装路径获得 UiAccess 权限，可把墨迹画在任务管理器、任务栏、开始菜单、屏幕键盘与锁屏之上。未获授权时自动回退到普通置顶，并在诊断信息中说明原因。</p>
+  <h3>其他</h3>
+  <p>鼠标穿透（滚轮/点击透传到下层）、全局热键（可自定义）、悬浮窗拦截（屏蔽希沃/鸿合等教学软件浮窗）、置顶投票。</p>
+
+  <h2 id="ppt">PPT 联动</h2>
+  <p>支持 COM / ROT / Agent 三种联动架构，检测放映后自动进入标注模式：</p>
+  <ul>
+    <li>墨迹按页保存，翻回旧页自动恢复；</li>
+    <li>翻页控件（可点击页码、长按连续翻页），闲置时自动淡化；</li>
+    <li>自动保存墨迹 / 截图 / 时间戳，便于回放；</li>
+    <li>兼容 PowerPoint 与 WPS。</li>
+  </ul>
+
+  <h2 id="scene">白板与教学工具</h2>
+  <ul>
+    <li>无限画布、多页板书、点阵与网格背景；</li>
+    <li>倒计时、抽奖、截图、墨迹淡出、墨迹回放；</li>
+    <li>时间胶囊：记录墨迹时间轴，导出 PNG / GIF / MP4；</li>
+    <li>视频展台 / 实物展台：叠加摄像头或高拍仪画面并批注（规划中）。</li>
+  </ul>
+
+  <h2 id="gestures">手势</h2>
+  <p>双指缩放 / 平移 / 旋转，双指点击撤销、三指点击重做、选区旋转。屏幕批注模式与白板模式可独立配置。</p>
+
+  <h2 id="plugin">插件与联动（规划）</h2>
+  <ul>
+    <li>插件系统：对齐 InkCanvas.PluginSdk / PluginIndex 生态；</li>
+    <li>ClassIsland 联动：组件排序、自动化、<code>classisland://</code> 点名；</li>
+    <li>NamePicker 点名、希沃自动登录类外部插件对接；</li>
+    <li>WebDAV 同步、PPT Agent / VSTO 插件互通。</li>
+  </ul>
+
+  <h2 id="updates">更新</h2>
+  <p>自更新系统支持正式版 / 预览版 / Beta / Nightly 通道，下载走多加速源（官方 CDN、v4 加速、gh 加速、直连），自动检测最快线路并回退，SHA-256 校验完整。详见<a href="updates.html">更新通道</a>。</p>
+</main>
+</div>
+<footer><div class="wrap"><div>枫墨 FInk · GPL-3.0</div></div></footer>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从源码构建 · 枫墨 FInk</title><link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap"><div class="brand"><a class="brand" href="index.html" style="color:inherit"><span class="mark">墨</span>枫墨 FInk</a></div><nav><a href="updates.html">更新</a><a href="faq.html">FAQ</a></nav></div></header>
+<div class="wrap docs-layout">
+<aside class="sidebar"><h4>文档</h4>
+  <a href="index.html">总览</a><a href="guide.html">快速开始</a><a href="features.html">功能说明</a>
+  <a href="gestures.html">手势与快捷键</a><a href="faq.html">常见问题</a>
+  <a href="updates.html">更新通道</a><a class="active" href="build.html">从源码构建</a>
+</aside>
+<main class="doc">
+  <h1>从源码构建</h1>
+  <h2>前置条件</h2>
+  <ul>
+    <li>Rust 工具链（stable，本项目用 1.99.1 验证）；</li>
+    <li>Git；</li>
+    <li>MinGW-w64（GPUI 依赖链需要 <code>dlltool.exe</code>）；</li>
+    <li>Windows 10/11（当前仅支持 Windows）。</li>
+  </ul>
+  <h2>克隆</h2>
+  <p>仓库自带 GPUI 本地补丁版（Apache-2.0），克隆后即可构建。若 GitHub 直连不顺，可用加速前缀：</p>
+  <p><code>git clone https://v4.gh-proxy.org/https://github.com/youringer/FInk.git</code></p>
+  <h2>构建与测试</h2>
+  <p>在仓库根目录运行：</p>
+  <ul>
+    <li><code>scripts\build.bat</code> — 构建整个 workspace；</li>
+    <li><code>scripts\test.bat</code> — 运行全部单测。</li>
+  </ul>
+  <p>这两个脚本会先调用 <code>scripts\env.bat</code>，它会设置：</p>
+  <ul>
+    <li><code>CARGO_HOME=E:\cargo-home</code>（依赖缓存）</li>
+    <li><code>CARGO_TARGET_DIR=E:\FInk\target</code>（编译产物）</li>
+    <li>MinGW 的 <code>dlltool.exe</code> 所在路径加入 PATH</li>
+  </ul>
+  <p class="lead">注意：脚本默认按 E 盘布局写死路径。若克隆到其他盘，请相应修改 <code>env.bat</code> 与 <code>.cargo/config.toml</code>。这样做是为了保护空间紧张的 C 盘。</p>
+  <h2>依赖镜像</h2>
+  <p><code>.cargo/config.toml</code> 将 crates.io 替换为 rsproxy 镜像，国内构建更快。GPUI 补丁位于 <code>third_party/gpui-pre*</code>，由 workspace 的 <code>[patch.crates-io]</code> 固定。</p>
+  <h2>UIA 超级置顶</h2>
+  <p>如需 UIA 能力，使用 <code>assets/app.uia.manifest</code>（含 <code>uiAccess="true"</code> 与 Per-Monitor DPI V2 声明），并满足：</p>
+  <ol>
+    <li>用 Authenticode 证书对 exe 签名；</li>
+    <li>安装到 Program Files 等仅管理员可写路径；</li>
+    <li>以管理员权限启动。</li>
+  </ol>
+  <p>未签名或未受保护安装时，程序仍能运行，只是自动回退到普通置顶。</p>
+  <h2>项目结构</h2>
+  <table>
+    <tr><th>目录</th><th>用途</th></tr>
+    <tr><td>crates/fink-ink</td><td>笔迹引擎内核（纯 Rust，可单测）</td></tr>
+    <tr><td>crates/fink-platform</td><td>Win32 输入、置顶、UIA</td></tr>
+    <tr><td>crates/fink-render</td><td>笔迹到 GPUI 绘制原语的桥接</td></tr>
+    <tr><td>crates/fink-ui</td><td>GPUI 界面、画布、工具栏</td></tr>
+    <tr><td>crates/fink-scene</td><td>白板、PPT 联动、存盘回放</td></tr>
+    <tr><td>crates/fink-updater</td><td>自更新与加速源</td></tr>
+    <tr><td>crates/fink-app</td><td>主程序入口</td></tr>
+    <tr><td>web</td><td>官网与文档站静态文件</td></tr>
+  </table>
+</main>
+</div>
+<footer><div class="wrap"><div>枫墨 FInk · GPL-3.0</div></div></footer>
+</body>
+</html>

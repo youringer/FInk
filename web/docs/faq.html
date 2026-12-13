@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>常见问题 · 枫墨 FInk</title><link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap"><div class="brand"><a class="brand" href="index.html" style="color:inherit"><span class="mark">墨</span>枫墨 FInk</a></div><nav><a href="features.html">功能</a><a href="build.html">构建</a></nav></div></header>
+<div class="wrap docs-layout">
+<aside class="sidebar"><h4>文档</h4>
+  <a href="index.html">总览</a><a href="guide.html">快速开始</a><a href="features.html">功能说明</a>
+  <a href="gestures.html">手势与快捷键</a><a class="active" href="faq.html">常见问题</a>
+  <a href="updates.html">更新通道</a><a href="build.html">从源码构建</a>
+</aside>
+<main class="doc">
+  <h1>常见问题</h1>
+  <h2>无法书写 / 画布无响应</h2>
+  <p>确认已选中画笔工具而非橡皮；检查窗口是否处于穿透模式（穿透时点击会透传到下层）。若在触摸屏上无法书写，检查是否开启了「仅笔书写」导致手指输入被忽略。</p>
+  <h2>压感无效</h2>
+  <p>普通鼠标与手指没有硬件压感，程序会按书写速度模拟压感。只有主动式电容笔或数位板才提供真实压感。可在设置中关闭「禁用压感」并检查设备驱动。</p>
+  <h2>笔迹不够跟手</h2>
+  <p>墨迹预测默认开启；若仍感觉延迟，确认在高刷新率屏幕上运行，并检查是否开启了过于激进的高质量平滑。低性能设备可切换高性能模式。</p>
+  <h2>无法置顶到任务管理器 / 锁屏之上</h2>
+  <p>这需要 UiAccess 权限，三个条件缺一不可：以 <code>uiAccess="true"</code> 清单编译、Authenticode 签名、安装在 Program Files 等仅管理员可写路径，并以管理员权限启动。未满足时程序自动回退到普通置顶（对普通窗口有效，无法覆盖受保护系统界面）。可在诊断信息中查看当前完整性级别。</p>
+  <h2>PPT 联动不起作用</h2>
+  <ol>
+    <li>确认 PowerPoint 已激活、非保护模式（只读）；</li>
+    <li>确认 PowerPoint 与枫墨运行在同一权限级别；</li>
+    <li>若装过 WPS，尝试关闭 WPS 支持或切换联动架构（COM / ROT / Agent）；</li>
+    <li>若 COM 组件损坏，优先选 ROT 架构。</li>
+  </ol>
+  <h2>更新下载很慢或失败</h2>
+  <p>下载页与自更新系统都会自动检测加速线路并择优。若某线路失败会自动回退到下一个。也可在下载页手动选择标注「最快」的线路。</p>
+  <h2>DPI 模糊 / 显示异常</h2>
+  <p>枫墨声明了 Per-Monitor DPI V2 感知。若在多显示器不同缩放比例下异常，请更新显卡驱动并重启程序。</p>
+  <h2>这是 Inkeys 或 ICC-CE 的分支吗？</h2>
+  <p>不是。枫墨是独立重写的第三代词迹工具，不搬用两者的源代码，只借鉴功能与交互理念，采用 GPL-3.0 开源。</p>
+</main>
+</div>
+<footer><div class="wrap"><div>枫墨 FInk · GPL-3.0</div></div></footer>
+</body>
+</html>
