@@ -31,7 +31,10 @@ use fink_ink::{
 };
 use fink_render::{stroke_to_paths, style_opacity};
 use fink_platform::{Gesture, GestureConfig, GestureRecognizer, PointerReceiver};
-use fink_scene::{fade_alpha, CanvasDoc, CountdownTimer, InkDocument, NamePicker, ViewTransform};
+use fink_scene::{
+    encode_gif, fade_alpha, AppSettings, CanvasDoc, CountdownTimer, IndexedFrame,
+    InkDocument, NamePicker, ViewTransform,
+};
 
 use crate::theme::{Theme, PALETTE};
 
@@ -160,6 +163,8 @@ pub struct CanvasView {
     countdown_announced: bool,
     /// 上次倒计时刷新时刻（毫秒）
     last_countdown_tick: f64,
+    /// 上次自动保存时刻（毫秒）
+    last_autosave_ms: f64,
     /// 激光笔迹创建时刻（笔迹 id → 毫秒），用于淡出
     laser_created: std::collections::HashMap<u64, f64>,
     /// 抬笔时自动把手绘图形美化为规整图形
@@ -170,7 +175,7 @@ pub struct CanvasView {
 
 impl CanvasView {
     pub fn new(pointer_rx: Option<PointerReceiver>) -> Self {
-        Self {
+        let mut view = Self {
             doc: CanvasDoc::new(),
             drawing: None,
             modeler: StrokeModeler::new(ModelerConfig::default()),
@@ -195,10 +200,36 @@ impl CanvasView {
             last_picked: None,
             countdown_announced: false,
             last_countdown_tick: 0.0,
+            last_autosave_ms: 0.0,
             laser_created: std::collections::HashMap::new(),
             auto_beautify: false,
             status: "就绪".to_string(),
+        };
+        // 启动时恢复：静默加载上次设置与文档（AppSettings.restore_on_start）
+        if let Ok(s) = AppSettings::load(&AppSettings::config_path()) {
+            if s.automation.restore_on_start {
+                view.apply_settings(&s);
+            }
         }
+        if let Ok(doc) = InkDocument::load(&Self::save_path()) {
+            view.doc = CanvasDoc::from_document(doc);
+            view.status = "已恢复上次墨迹".to_string();
+        }
+        view
+    }
+
+    /// 把设置应用到视图（无 cx，供启动恢复用）
+    fn apply_settings(&mut self, s: &AppSettings) {
+        self.width = s.pen.width.clamp(1.0, 40.0);
+        self.pen_cfg.base_width = self.width;
+        self.color = s.pen.color;
+        self.auto_beautify = s.pen.auto_beautify;
+        self.dark_mode = s.canvas.dark_mode;
+        self.show_grid = s.canvas.show_grid;
+        let cfg = *self.gestures.config();
+        self.gestures = fink_platform::GestureRecognizer::new(
+            fink_platform::GestureConfig { pen_only: s.canvas.pen_only, ..cfg }
+        );
     }
 
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
@@ -411,6 +442,12 @@ impl CanvasView {
         if self.playback.is_some() {
             self.advance_playback();
         }
+        // 自动保存（每 120 秒，静默）
+        let now_autosave = Self::now_ms();
+        if now_autosave - self.last_autosave_ms >= 120_000.0 {
+            self.last_autosave_ms = now_autosave;
+            let _ = self.doc.doc.save(&Self::save_path());
+        }
         // 倒计时到点提示（仅一次）
         if self.countdown.is_running() && self.countdown.is_finished(Self::now_ms())
             && !self.countdown_announced
@@ -575,6 +612,75 @@ impl CanvasView {
                 }
             }
             Err(e) => self.status = format!("截图失败：{}", e),
+        }
+        cx.notify();
+    }
+
+    /// 时间胶囊：把当前页回放帧导出为 GIF（二值墨色，320×180）
+    pub fn export_gif(&mut self, cx: &mut Context<Self>) {
+        let frames = self.doc.doc.playback_frames(self.doc.current);
+        if frames.is_empty() {
+            self.status = "当前页无笔迹可导出".to_string();
+            cx.notify();
+            return;
+        }
+        let (gw, gh) = (320u16, 180u16);
+        let mut out_frames: Vec<IndexedFrame> = Vec::with_capacity(frames.len());
+        for frame in frames {
+            let mut buf = vec![0u8; gw as usize * gh as usize]; // 0 = 白底
+            for s in &frame {
+                for p in &s.points {
+                    let x = (p.x / 4.0) as i32;
+                    let y = (p.y / 4.0) as i32;
+                    if x >= 0 && x < gw as i32 && y >= 0 && y < gh as i32 {
+                        buf[(y as usize) * gw as usize + x as usize] = 1; // 1 = 墨色
+                    }
+                }
+            }
+            out_frames.push(IndexedFrame::new(gw, gh, buf, 12));
+        }
+        // 调色板：白 + 朱砂
+        let palette = vec![(250u8, 251u8, 252u8), (192u8, 57u8, 43u8)];
+        match encode_gif(&out_frames, &palette) {
+            Ok(bytes) => {
+                let path = std::path::Path::new("E:/FInk/saves/timecapsule.gif");
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                match std::fs::write(path, bytes) {
+                    Ok(_) => self.status = format!("GIF 已导出：{}（{} 帧）", path.display(), out_frames.len()),
+                    Err(e) => self.status = format!("GIF 写入失败：{}", e),
+                }
+            }
+            Err(e) => self.status = format!("GIF 编码失败：{}", e),
+        }
+        cx.notify();
+    }
+
+    /// 保存当前设置为 JSON
+    pub fn save_settings(&mut self, cx: &mut Context<Self>) {
+        let mut s = AppSettings::default();
+        s.pen.width = self.width;
+        s.pen.color = self.color;
+        s.pen.auto_beautify = self.auto_beautify;
+        s.canvas.dark_mode = self.dark_mode;
+        s.canvas.show_grid = self.show_grid;
+        s.canvas.pen_only = self.gestures.config().pen_only;
+        match s.save(&AppSettings::config_path()) {
+            Ok(_) => self.status = "设置已保存".to_string(),
+            Err(e) => self.status = format!("设置保存失败：{}", e),
+        }
+        cx.notify();
+    }
+
+    /// 从 JSON 加载设置
+    pub fn load_settings(&mut self, cx: &mut Context<Self>) {
+        match AppSettings::load(&AppSettings::config_path()) {
+            Ok(s) => {
+                self.apply_settings(&s);
+                self.status = "设置已加载".to_string();
+            }
+            Err(e) => self.status = format!("设置加载失败：{}", e),
         }
         cx.notify();
     }

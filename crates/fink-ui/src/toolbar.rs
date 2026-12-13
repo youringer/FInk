@@ -138,4 +138,7 @@ pub fn render_toolbar(
         .child(button("countdown-stop", "停表", view, cx, |v, cx| v.stop_countdown(cx)))
         .child(button("pick", "点名", view, cx, |v, cx| v.pick_name(cx)))
         .child(button("screenshot", "截图", view, cx, |v, cx| v.take_screenshot(cx)))
+        .child(button("gif", "导出GIF", view, cx, |v, cx| v.export_gif(cx)))
+        .child(button("save-settings", "存设置", view, cx, |v, cx| v.save_settings(cx)))
+        .child(button("load-settings", "读设置", view, cx, |v, cx| v.load_settings(cx)))
 }

@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""枫墨 FInk 打包脚本（产物全部落在 E 盘）
+用法: python scripts/package.py 0.3.0
+生成绿色版 zip；若本机装有 Inno Setup 6 则额外调用 ISCC 生成 Setup.exe。
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VERSION = sys.argv[1] if len(sys.argv) > 1 else "0.3.0"
+
+exe = ROOT / "target" / "debug" / "fink-app.exe"
+if not exe.exists():
+    sys.exit(f"未找到 exe，请先构建: {exe}")
+
+stage = ROOT / "dist" / f"FInk-{VERSION}-x64"
+packages = ROOT / "packages"
+stage.mkdir(parents=True, exist_ok=True)
+packages.mkdir(parents=True, exist_ok=True)
+
+shutil.copy2(exe, stage / "FInk.exe")
+shutil.copy2(ROOT / "assets" / "fink.ico", stage / "fink.ico")
+shutil.copy2(ROOT / "README.md", stage / "README.md")
+license_file = ROOT / "LICENSE"
+if license_file.exists():
+    shutil.copy2(license_file, stage / "LICENSE")
+(stage / "saves").mkdir(exist_ok=True)
+(stage / "screenshots").mkdir(exist_ok=True)
+
+(stage / "使用说明.txt").write_text(
+    f"枫墨 FInk {VERSION}\n"
+    "====================\n"
+    "双击 FInk.exe 启动。数据保存在本目录 saves\\ 与 screenshots\\，不写入系统盘。\n\n"
+    "- 墨迹存档: saves\\current.fink.json\n"
+    "- 截图: screenshots\\\n"
+    "- 设置: settings.json（首次保存设置后生成）\n\n"
+    "仓库: https://github.com/youringer/FInk\n",
+    encoding="utf-8",
+)
+
+zip_path = packages / f"FInk-{VERSION}-x64.zip"
+if zip_path.exists():
+    zip_path.unlink()
+shutil.make_archive(str(zip_path.with_suffix("")), "zip", root_dir=stage.parent, base_dir=stage.name)
+print(f"绿色版已生成: {zip_path} ({zip_path.stat().st_size} bytes)")
+
+iscc = None
+for candidate in [
+    Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Inno Setup 6" / "ISCC.exe",
+    Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Inno Setup 6" / "ISCC.exe",
+]:
+    if candidate.exists():
+        iscc = candidate
+        break
+
+if iscc:
+    iss = ROOT / "installer" / "FInk.iss"
+    if iss.exists():
+        subprocess.run([str(iscc), f"/DMyVersion={VERSION}", str(iss)], check=False)
+        print("安装包已生成")
+else:
+    print("本机无 Inno Setup 6，跳过 Setup.exe（绿色版可用）")
+
+print("\npackages 目录:")
+for p in sorted(packages.iterdir()):
+    print(f"  {p.name}  {p.stat().st_size} bytes")

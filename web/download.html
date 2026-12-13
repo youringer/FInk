@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/x-icon" href="assets/fink.ico">
 <title>下载 · 枫墨 FInk</title>
 <link rel="stylesheet" href="assets/style.css">
 </head>
@@ -62,15 +63,15 @@ const MIRRORS = [
   {name:'GitHub 直连', desc:'github.com',                   test:'https://github.com/youringer/FInk/raw/main/README.md', wrap:u=>u},
 ];
 const RELEASE = {
-  // 是否已发布 release 资产。未发布时只显示线路检测，不给死链。
-  published:false,
-  version:'0.2.0',
+  // v0.3.0 已发布：绿色版资产已上传 GitHub Release（77 MB）。
+  // Setup.exe 需本机 Inno Setup 6 生成，当前未发布，避免死链暂不列出。
+  published:true,
+  version:'0.3.0',
   files:[
-    {label:'Windows x64 安装包', asset:'FInk-0.2.0-x64.Setup.exe'},
-    {label:'Windows x64 绿色版', asset:'FInk-0.2.0-x64.zip'},
+    {label:'Windows x64 绿色版（77 MB）', asset:'FInk-0.3.0-x64.zip'},
   ],
   // raw 下载地址模板：{M} 为镜像前缀，{A} 为文件名
-  url:'https://github.com/youringer/FInk/releases/download/v0.2.0/{A}'
+  url:'https://github.com/youringer/FInk/releases/download/v0.3.0/{A}'
 };
 
 function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
@@ -103,7 +104,7 @@ function renderRows(results){
         links+='<a class="btn" style="padding:6px 14px;font-size:13px;margin-left:8px" href="'+esc(url)+'">'+esc(f.label)+'</a>';
       }
     } else {
-      links='<span class="desc">首个版本打包中，即将开放下载</span>';
+      links='<span class="desc">该线路暂不可用，请尝试其他线路</span>';
     }
     html+='<div class="mirror-row"><div><div class="name">'+esc(r.m.name)+' '+tag+'</div>'+
       '<div class="desc">'+esc(r.m.desc)+(ms!==null?' · '+ms+' ms':'')+'</div></div><div>'+links+'</div></div>';

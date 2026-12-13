@@ -11,6 +11,8 @@ local.toml
 /tmp/
 /web-preview.png
 /_c_cache_backup/
+/dist/
+/packages/
 
 # 系统
 Thumbs.db

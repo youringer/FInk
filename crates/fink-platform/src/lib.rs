@@ -10,9 +10,13 @@ pub mod window_ctl;
 pub mod uia;
 pub mod gesture;
 pub mod screenshot;
+pub mod hotkey;
+pub mod camera;
 
 pub use pointer::{PointerDevice, PointerEvent, PointerPhase};
 pub use gesture::{Gesture, GestureConfig, GestureRecognizer};
 pub use win32_input::{channel, install, uninstall, PointerReceiver};
 pub use uia::{apply_topmost, diagnose, is_topmost, TopmostLevel, UiaStatus};
 pub use screenshot::{capture_screen, save_bmp, screenshot_path, CapturedImage};
+pub use hotkey::{Hotkey, HotkeyAction, HotkeyConfig, parse_hotkey};
+pub use camera::{ExhibitInput, crop, grab_frame};
