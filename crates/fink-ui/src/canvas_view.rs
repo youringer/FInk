@@ -198,6 +198,8 @@ pub struct CanvasView {
     pub blocker_enabled: bool,
     /// 上次前台窗口标题（避免重复处理）
     last_foreground_title: String,
+    /// 精简工具栏二级菜单状态
+    pub toolbar_state: crate::toolbar::ToolbarState,
     /// 白板内嵌视频展台是否显示
     pub exhibit_open: bool,
     /// 视频展台定格
@@ -262,6 +264,7 @@ impl CanvasView {
             topmost_vote: fink_platform::TopmostVote::default(),
             blocker_enabled: false,
             last_foreground_title: String::new(),
+            toolbar_state: crate::toolbar::ToolbarState::new(),
             exhibit_open: false,
             exhibit_frozen: false,
             exhibit_frame: None,
@@ -675,6 +678,29 @@ impl CanvasView {
                 Err(e) => tracing::warn!("托盘图标创建失败: {}", e),
             }
         }
+    }
+
+    /// 切换工具栏弹出面板（再点同一个收起）
+    pub fn toggle_panel(&mut self, which: crate::toolbar::Panel, cx: &mut Context<Self>) {
+        use crate::toolbar::Panel;
+        let cur = self.toolbar_state.panel;
+        self.toolbar_state.panel = if cur == Some(which) { None } else { Some(which) };
+        cx.notify();
+    }
+
+    /// 关闭工具栏弹出面板
+    pub fn close_panel(&mut self, cx: &mut Context<Self>) {
+        if self.toolbar_state.panel.is_some() {
+            self.toolbar_state.panel = None;
+            cx.notify();
+        }
+    }
+
+    /// 退出程序：先存盘再结束进程
+    pub fn exit_app(&mut self, cx: &mut Context<Self>) {
+        let _ = self.doc.doc.save(&Self::save_path());
+        cx.notify();
+        std::process::exit(0);
     }
 
     /// 切换批注模式：覆盖层在"穿透（不挡下层）"与"接收笔迹"之间切换。
@@ -1434,90 +1460,34 @@ impl Render for CanvasView {
                     }))
             .into_any_element();
 
-        // 双窗口架构：本窗口只画画布。工具栏在独立的悬浮条窗口，永远固定在底部可点。
+        // 单窗口架构：画布铺满 + 底部精简工具栏。写字链路（Win32 指针钩子）直接作用在本窗口。
+        let toolbar_el = crate::toolbar::render_toolbar(self, cx, &self.toolbar_state);
         match self.window_mode {
-            fink_platform::WindowMode::FloatingBar => {
-                // 悬浮栏形态下批注层完全透明且不接收输入（工具栏窗口负责交互）
-                div().size_full().bg(gpui::rgba(0x00_000000)).into_any_element()
-            }
-            fink_platform::WindowMode::Overlay => {
-                // 批注层：全屏透明，只有笔迹
-                div().size_full().bg(gpui::rgba(0x00_000000)).child(canvas_area).into_any_element()
+            fink_platform::WindowMode::FloatingBar | fink_platform::WindowMode::Overlay => {
+                // 悬浮形态：全屏透明画布 + 底部窄工具栏（默认可写，不必先切换）
+                div()
+                    .size_full()
+                    .relative()
+                    .bg(gpui::rgba(0x00_000000))
+                    .child(
+                        div().absolute().top(gpui::px(0.)).left(gpui::px(0.))
+                            .right(gpui::px(0.)).bottom(gpui::px(0.))
+                            .child(canvas_area),
+                    )
+                    .child(
+                        div().absolute().bottom(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
+                            .child(toolbar_el),
+                    )
+                    .child(settings_panel)
+                    .into_any_element()
             }
             fink_platform::WindowMode::Board => {
                 div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
+                    .size_full().flex().flex_col()
                     .bg(Theme::canvas_bg(dark))
                     .child(chrome)
                     .child(canvas_area)
                     .child(settings_panel)
-                    .child(if self.exhibit_open {
-                        div()
-                            .absolute()
-                            .top(gpui::px(120.))
-                            .right(gpui::px(20.))
-                            .w(gpui::px(320.))
-                            .h(gpui::px(250.))
-                            .bg(Theme::toolbar_bg(dark))
-                            .border_1().border_color(Theme::toolbar_border(dark))
-                            .rounded(gpui::px(10.))
-                            .flex().flex_col().items_center()
-                            .child(
-                                div().mt(gpui::px(6.)).mb(gpui::px(6.))
-                                    .text_size(gpui::px(13.)).text_color(Theme::ink(dark))
-                                    .child(if self.exhibit_frozen { "视频展台 · 已定格" } else { "视频展台 · 屏幕采集" }),
-                            )
-                            .child(
-                                div()
-                                    .w(gpui::px(300.)).h(gpui::px(175.))
-                                    .bg(gpui::rgba(0x11_000000))
-                                    .rounded(gpui::px(6.))
-                                    .overflow_hidden()
-                                    .child({
-                                        let frame = self.exhibit_frame.clone();
-                                        if let Some(path) = frame {
-                                            gpui::img(path.as_path()).w_full().h_full().into_any_element()
-                                        } else {
-                                            div().flex().flex_col().items_center().justify_center().size_full()
-                                                .gap(gpui::px(6.))
-                                                .child(div().text_size(gpui::px(11.)).text_color(Theme::muted(dark))
-                                                    .child(if self.exhibit_error.is_some() { "屏幕采集不可用" } else { "正在采集屏幕…" }))
-                                                .child(div().text_size(gpui::px(10.)).text_color(Theme::muted(dark))
-                                                    .child(if self.exhibit_error.is_some() { "点「抓拍」重试（需交互桌面）" } else { "" }))
-                                                .into_any_element()
-                                        }
-                                    }),
-                            )
-                            .child(
-                                div().mt(gpui::px(8.)).flex().gap(gpui::px(8.))
-                                    .child(
-                                        div().id("exhibit-refresh").px(gpui::px(10.)).py(gpui::px(4.))
-                                            .rounded(gpui::px(6.)).bg(Theme::selected_tool_bg(dark))
-                                            .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
-                                            .child("抓拍")
-                                            .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.refresh_exhibit(cx))),
-                                    )
-                                    .child(
-                                        div().id("exhibit-freeze").px(gpui::px(10.)).py(gpui::px(4.))
-                                            .rounded(gpui::px(6.)).bg(Theme::selected_tool_bg(dark))
-                                            .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
-                                            .child("定格/继续")
-                                            .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.toggle_exhibit_freeze(cx))),
-                                    )
-                                    .child(
-                                        div().id("exhibit-close").px(gpui::px(10.)).py(gpui::px(4.))
-                                            .rounded(gpui::px(6.)).bg(Theme::selected_tool_bg(dark))
-                                            .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
-                                            .child("关闭")
-                                            .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.toggle_exhibit(cx))),
-                                    ),
-                            )
-                            .into_any_element()
-                    } else {
-                        div().into_any_element()
-                    })
                     .into_any_element()
             }
         }
