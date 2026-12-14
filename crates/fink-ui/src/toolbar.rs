@@ -40,13 +40,13 @@ fn btn(
     let data = icon(ico, fg);
     div()
         .id(id.to_string())
-        .w(px(64.)).h(px(58.))
+        .w(px(50.)).h(px(52.))
         .flex().flex_col().items_center().justify_center().gap(px(2.))
         .rounded(px(9.))
         .bg(if active { rgba(0xd6_f0ea_ff) } else { rgba(0x00_000000) })
         .hover(|el| el.bg(if active { rgba(0xd6_f0ea_ff) } else { Theme::selected_tool_bg(dark) }))
-        .child(svg().data(&data).w(px(22.)).h(px(22.)).text_color(gpui::rgb(fg)).flex_none())
-        .child(div().text_size(px(11.)).line_height(px(13.))
+        .child(svg().data(&data).w(px(18.)).h(px(18.)).text_color(gpui::rgb(fg)).flex_none())
+        .child(div().text_size(px(10.)).line_height(px(12.))
             .text_color(if active { rgba(0x0c_7a6b_ff) } else { Theme::muted(dark) })
             .child(label.to_string()))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _ev, _w, cx| {
@@ -56,7 +56,7 @@ fn btn(
 }
 
 fn sep(dark: bool) -> gpui::AnyElement {
-    div().w(px(1.)).h(px(34.)).mx(px(6.)).bg(Theme::toolbar_border(dark)).flex_none().into_any_element()
+    div().w(px(1.)).h(px(28.)).mx(px(3.)).bg(Theme::toolbar_border(dark)).flex_none().into_any_element()
 }
 
 /// 笔迹曲线预览（用 SVG path 模拟 Inkeys 顶部的流畅曲线）
@@ -67,7 +67,7 @@ fn stroke_preview(dark: bool) -> gpui::AnyElement {
         c & 0xff_ffff
     ).into_bytes();
     let data: std::sync::Arc<[u8]> = bytes.into();
-    svg().data(&data).w(px(300.)).h(px(46.)).into_any_element()
+    svg().data(&data).w(px(300.)).h(px(46.)).text_color(gpui::rgb(if dark { 0xe8edf3 } else { 0x2b3440 })).into_any_element()
 }
 
 /// 面板外壳（左上方浮层，白底圆角 + 阴影 + 细边框）
@@ -108,7 +108,7 @@ pub fn render_toolbar(
                 pens = pens.child(div().id(format!("pt-{:?}", t)).h(px(38.)).w(px(62.))
                     .flex().flex_col().items_center().justify_center().gap(px(2.))
                     .rounded(px(6.)).bg(if active { rgba(0xd6_f0ea_ff) } else { rgba(0x00_000000) })
-                    .child(svg().data(&pdata).w(px(16.)).h(px(16.)))
+                    .child(svg().data(&pdata).w(px(16.)).h(px(16.)).text_color(gpui::rgb(ink(active, dark))))
                     .child(div().text_size(px(10.)).text_color(Theme::ink(dark)).child(label))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |v, _e, _w, cx| v.set_tool(t, cx))));
             }
@@ -186,20 +186,21 @@ pub fn render_toolbar(
         Tool::Arrow => "arrow", Tool::Rectangle => "rect", Tool::Circle => "circle",
         _ => "brush",
     };
-    let preview_data = icon(preview_icon, view.color & 0x00ff_ffff);
-    row = row.child(div().w(px(76.)).h(px(64.)).mr(px(12.))
+    let preview_color = view.color & 0x00ff_ffff;
+    let preview_data = icon(preview_icon, preview_color);
+    row = row.child(div().w(px(56.)).h(px(52.)).mr(px(8.))
         .flex().items_center().justify_center().rounded(px(10.))
         .border_2().border_color(Theme::toolbar_border(dark))
         .bg(Theme::toolbar_bg(dark))
-        .child(svg().data(&preview_data).w(px(30.)).h(px(30.))));
+        .child(svg().data(&preview_data).w(px(22.)).h(px(22.)).text_color(gpui::rgb(preview_color))));
     // 主体白条
-    let mut main = div().flex().items_center().px(px(8.)).py(px(4.))
+    let mut main = div().flex().items_center().px(px(5.)).py(px(3.))
         .bg(Theme::toolbar_bg(dark))
         .border_1().border_color(Theme::toolbar_border(dark))
         .rounded(px(12.));
     let pen_tool = matches!(view.tool, Tool::Pen | Tool::Brush | Tool::Highlighter | Tool::Laser);
     main = main
-        .child(btn("select", "pin", "选择", false, false, view, cx, |v, cx| v.set_tool(Tool::Pen, cx)))
+        .child(btn("select", "mouse", "选择", false, false, view, cx, |v, cx| v.set_tool(Tool::Pen, cx)))
         .child(btn("pen", "brush", "软笔", pen_tool, false, view, cx,
             |v, cx| v.toggle_panel(Panel::Pen, cx)))
         .child(btn("shapes", "shape", "几何", view.tool.is_shape(), false, view, cx,
@@ -214,7 +215,7 @@ pub fn render_toolbar(
         .child(sep(dark))
         .child(btn("board", "grid", "白板", view.window_mode == WindowMode::Board, false, view, cx,
             |v, cx| v.switch_mode(WindowMode::Board, cx)))
-        .child(btn("freeze", "eyeoff", "定格", false, false, view, cx, |v, cx| v.toggle_annotation(cx)))
+        .child(btn("freeze", "freeze", "定格", false, false, view, cx, |v, cx| v.toggle_annotation(cx)))
         .child(sep(dark))
         .child(btn("exit", "exit", "退出", false, false, view, cx, |v, cx| v.exit_app(cx)));
     row = row.child(main);

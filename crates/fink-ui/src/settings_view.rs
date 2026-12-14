@@ -123,4 +123,14 @@ pub fn render_settings(view: &CanvasView, cx: &mut Context<CanvasView>) -> impl 
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.reset_settings(cx))),
                 ),
         )
+        // 退出程序（仿 Inkeys 设置左下角红色"关闭软件"）
+        .child(
+            div()
+                .id("settings-exit")
+                .mt(px(14.)).py(px(8.)).px(px(4.))
+                .border_t_1().border_color(Theme::toolbar_border(dark))
+                .text_size(px(13.)).text_color(gpui::rgb(0xd1_3b2c))
+                .child("退出程序")
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _ev, _w, cx| this.exit_app(cx))),
+        )
 }
