@@ -10,5 +10,6 @@ fink-ink.workspace = true
 fink-render.workspace = true
 fink-platform.workspace = true
 fink-scene.workspace = true
+fink-updater = { path = "../fink-updater" }
 anyhow.workspace = true
 tracing.workspace = true

@@ -125,7 +125,7 @@ pub struct CanvasView {
     /// 当前颜色 ARGB
     pub color: u32,
     /// 基础笔宽
-    width: f32,
+    pub width: f32,
     /// 压感/笔锋参数
     pen_cfg: PenConfig,
     /// 采样序号
@@ -170,6 +170,20 @@ pub struct CanvasView {
     pub auto_beautify: bool,
     /// 状态栏提示文案
     pub status: String,
+    /// 窗口句柄（地址值），用于悬浮覆盖层形态切换
+    hwnd: usize,
+    /// 当前窗口形态
+    pub window_mode: fink_platform::WindowMode,
+    /// 是否处于批注模式（覆盖层接收笔/触摸）
+    pub annotating: bool,
+    /// 是否显示设置面板
+    pub show_settings: bool,
+    /// 设置面板绑定的配置副本
+    pub settings: AppSettings,
+    /// 更新检查结果回传通道
+    update_rx: Option<std::sync::mpsc::Receiver<String>>,
+    /// 更新状态文案
+    pub update_status: String,
 }
 
 impl CanvasView {
@@ -203,6 +217,13 @@ impl CanvasView {
             laser_created: std::collections::HashMap::new(),
             auto_beautify: false,
             status: "就绪".to_string(),
+            hwnd: 0,
+            window_mode: fink_platform::WindowMode::Board,
+            annotating: false,
+            show_settings: false,
+            settings: AppSettings::default(),
+            update_rx: None,
+            update_status: "未检查更新".to_string(),
         };
         // 启动时恢复：静默加载上次设置与文档（AppSettings.restore_on_start）
         if let Ok(s) = AppSettings::load(&AppSettings::config_path()) {
@@ -219,6 +240,7 @@ impl CanvasView {
 
     /// 把设置应用到视图（无 cx，供启动恢复用）
     fn apply_settings(&mut self, s: &AppSettings) {
+        self.settings = s.clone();
         self.width = s.pen.width.clamp(1.0, 40.0);
         self.pen_cfg.base_width = self.width;
         self.color = s.pen.color;
@@ -268,11 +290,13 @@ impl CanvasView {
 
     pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
         self.dark_mode = !self.dark_mode;
+        self.settings.canvas.dark_mode = self.dark_mode;
         cx.notify();
     }
 
     pub fn toggle_grid(&mut self, cx: &mut Context<Self>) {
         self.show_grid = !self.show_grid;
+        self.settings.canvas.show_grid = self.show_grid;
         cx.notify();
     }
 
@@ -437,6 +461,14 @@ impl CanvasView {
 
     /// 处理来自 Win32 的触摸/笔指针事件。由主程序在轮询中调用。
     pub fn poll_pointer(&mut self, cx: &mut Context<Self>) {
+        // 更新检查结果回传
+        if let Some(rx) = &self.update_rx {
+            if let Ok(msg) = rx.try_recv() {
+                self.update_status = msg.clone();
+                self.status = msg;
+                self.update_rx = None;
+            }
+        }
         // 回放推进
         if self.playback.is_some() {
             self.advance_playback();
@@ -546,11 +578,42 @@ impl CanvasView {
         }
     }
 
+    /// 设置窗口句柄（main 在拿到 HWND 后调用）
+    pub fn set_hwnd(&mut self, hwnd: usize) {
+        self.hwnd = hwnd;
+    }
+
+    /// 切换批注模式：覆盖层在"穿透（不挡下层）"与"接收笔迹"之间切换。
+    /// 悬浮形态下用全局热键唤醒，否则穿透时工具栏也点不到。
+    pub fn toggle_annotation(&mut self, cx: &mut Context<Self>) {
+        self.annotating = !self.annotating;
+        fink_platform::set_annotation_active_addr(self.hwnd, self.annotating);
+        self.status = if self.annotating { "批注模式：落笔书写".to_string() } else { "穿透模式：下层可操作".to_string() };
+        cx.notify();
+    }
+
+    /// 切换窗口形态：悬浮覆盖层 ↔ 白板窗口
+    pub fn toggle_window_mode(&mut self, cx: &mut Context<Self>) {
+        if self.hwnd == 0 { return; }
+        self.window_mode = match self.window_mode {
+            fink_platform::WindowMode::Overlay => fink_platform::WindowMode::Board,
+            fink_platform::WindowMode::Board => fink_platform::WindowMode::Overlay,
+        };
+        self.annotating = false;
+        fink_platform::set_mode_addr(self.hwnd, self.window_mode);
+        self.status = match self.window_mode {
+            fink_platform::WindowMode::Overlay => "悬浮批注（穿透）".to_string(),
+            fink_platform::WindowMode::Board => "白板窗口".to_string(),
+        };
+        cx.notify();
+    }
+
     /// 切换"仅笔书写"：屏蔽触摸与鼠标，只接受手写笔
     pub fn toggle_pen_only(&mut self, cx: &mut Context<Self>) {
         let cfg = *self.gestures.config();
         self.gestures = GestureRecognizer::new(GestureConfig { pen_only: !cfg.pen_only, ..cfg });
         self.status = if !cfg.pen_only { "仅笔书写：开".to_string() } else { "仅笔书写：关".to_string() };
+        self.settings.canvas.pen_only = !cfg.pen_only;
         cx.notify();
     }
 
@@ -653,6 +716,87 @@ impl CanvasView {
             }
             Err(e) => self.status = format!("GIF 编码失败：{}", e),
         }
+        cx.notify();
+    }
+
+    /// 检查更新（后台线程走加速源，结果由 poll 回传）
+    pub fn check_update(&mut self, cx: &mut Context<Self>) {
+        if self.update_rx.is_some() {
+            self.status = "正在检查更新".to_string();
+            cx.notify();
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.update_rx = Some(rx);
+        self.update_status = "检查中…".to_string();
+        std::thread::spawn(move || {
+            let mut updater = fink_updater::Updater::new(fink_updater::UpdaterConfig {
+                channel: fink_updater::UpdateChannel::Stable,
+                ..Default::default()
+            });
+            let result = match updater.check(env!("CARGO_PKG_VERSION")) {
+                Ok(fink_updater::UpdateCheck::UpToDate) => "已是最新版本".to_string(),
+                Ok(fink_updater::UpdateCheck::Available(release)) => {
+                    format!("发现新版本 {}：到下载页获取", release.version)
+                }
+                Err(e) => format!("检查失败：{}", e),
+            };
+            let _ = tx.send(result);
+        });
+        cx.notify();
+    }
+
+    /// 打开/关闭设置面板
+    pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        self.show_settings = !self.show_settings;
+        self.sync_settings();
+        cx.notify();
+    }
+
+    /// 把当前视图状态同步到 settings 副本
+    fn sync_settings(&mut self) {
+        self.settings.pen.width = self.width;
+        self.settings.pen.color = self.color;
+        self.settings.pen.auto_beautify = self.auto_beautify;
+        self.settings.canvas.dark_mode = self.dark_mode;
+        self.settings.canvas.show_grid = self.show_grid;
+        self.settings.canvas.pen_only = self.gestures.config().pen_only;
+    }
+
+    pub fn toggle_pressure(&mut self, cx: &mut Context<Self>) {
+        self.sync_settings();
+        self.settings.pen.pressure_enabled = !self.settings.pen.pressure_enabled;
+        // pressure_gain=0 即忽略压感
+        self.pen_cfg.pressure_gain = if self.settings.pen.pressure_enabled { 1.0 } else { 0.0 };
+        cx.notify();
+    }
+
+    pub fn toggle_prediction(&mut self, cx: &mut Context<Self>) {
+        self.sync_settings();
+        self.settings.pen.prediction_enabled = !self.settings.pen.prediction_enabled;
+        let mut cfg = fink_ink::ModelerConfig::default();
+        cfg.enabled = self.settings.pen.prediction_enabled;
+        self.modeler = StrokeModeler::new(cfg);
+        cx.notify();
+    }
+
+    pub fn toggle_autosave(&mut self, cx: &mut Context<Self>) {
+        self.sync_settings();
+        self.settings.automation.auto_save = !self.settings.automation.auto_save;
+        cx.notify();
+    }
+
+    pub fn toggle_restore(&mut self, cx: &mut Context<Self>) {
+        self.sync_settings();
+        self.settings.automation.restore_on_start = !self.settings.automation.restore_on_start;
+        cx.notify();
+    }
+
+    /// 恢复默认设置并应用
+    pub fn reset_settings(&mut self, cx: &mut Context<Self>) {
+        let s = AppSettings::default();
+        self.apply_settings(&s);
+        self.status = "已恢复默认设置".to_string();
         cx.notify();
     }
 
@@ -858,6 +1002,7 @@ impl CanvasView {
     /// 切换自动美化
     pub fn toggle_beautify(&mut self, cx: &mut Context<Self>) {
         self.auto_beautify = !self.auto_beautify;
+        self.settings.pen.auto_beautify = self.auto_beautify;
         self.status = if self.auto_beautify { "自动美化：开".to_string() } else { "自动美化：关".to_string() };
         cx.notify();
     }
@@ -901,7 +1046,7 @@ impl Render for CanvasView {
         let live: Option<Stroke> = self.drawing.clone();
         let cfg = self.pen_cfg;
         let view = self.view;
-        let show_grid = self.show_grid;
+        let show_grid = self.show_grid && self.window_mode == fink_platform::WindowMode::Board;
         let dark = self.dark_mode;
         let tool_label = self.tool.label().to_string();
         let stroke_count = self.stroke_count();
@@ -914,50 +1059,67 @@ impl Render for CanvasView {
             String::new()
         };
         let picked_text = self.last_picked.clone().unwrap_or_default();
+        let overlay = self.window_mode == fink_platform::WindowMode::Overlay;
+        let settings_panel: gpui::AnyElement = if !overlay && self.show_settings {
+            crate::settings_view::render_settings(self, cx).into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        // 悬浮覆盖层：整窗透明，不显示信息栏/工具栏（穿透时点不到，批注时靠热键唤醒）
+        let root_bg = if overlay { gpui::rgba(0x00_000000) } else { Theme::canvas_bg(dark) };
+        let toolbar_el = crate::toolbar::render_toolbar(self, cx);
+        let chrome: gpui::AnyElement = if overlay {
+            div().into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(gpui::px(10.))
+                        .px(gpui::px(14.))
+                        .py(gpui::px(10.))
+                        .bg(Theme::toolbar_bg(dark))
+                        .border_b_1()
+                        .border_color(Theme::toolbar_border(dark))
+                        .child(
+                            div()
+                                .text_size(gpui::px(14.))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(Theme::ink(dark))
+                                .child("枫墨 FInk"),
+                        )
+                        .child(
+                            div()
+                                .ml(gpui::px(12.))
+                                .text_size(gpui::px(12.))
+                                .text_color(Theme::muted(dark))
+                                .child(format!(
+                                    "工具：{}　笔迹：{}　段：{}　页：{}{}　{}　{}{}",
+                                    tool_label, stroke_count, segments, page_info, countdown_text,
+                                    picked_text, status,
+                                    if show_grid { "网格开" } else { "网格关" }
+                                )),
+                        ),
+                )
+                .child(toolbar_el)
+                .into_any_element()
+        };
 
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(Theme::canvas_bg(dark))
-            // 顶部信息栏
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(gpui::px(10.))
-                    .px(gpui::px(14.))
-                    .py(gpui::px(10.))
-                    .bg(Theme::toolbar_bg(dark))
-                    .border_b_1()
-                    .border_color(Theme::toolbar_border(dark))
-                    .child(
-                        div()
-                            .text_size(gpui::px(14.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(Theme::ink(dark))
-                            .child("枫墨 FInk"),
-                    )
-                    .child(
-                        div()
-                            .ml(gpui::px(12.))
-                            .text_size(gpui::px(12.))
-                            .text_color(Theme::muted(dark))
-                            .child(format!(
-                                "工具：{}　笔迹：{}　段：{}　页：{}{}　{}　{}{}",
-                                tool_label, stroke_count, segments, page_info, countdown_text,
-                                picked_text, status,
-                                if show_grid { "网格开" } else { "网格关" }
-                            )),
-                    ),
-            )
-            .child(crate::toolbar::render_toolbar(self, cx))
+            .bg(root_bg)
+            .child(chrome)
             // 画布区：占满剩余空间，承载书写与自绘墨迹
             .child(
                 div()
                     .flex_1()
                     .relative()
-                    .bg(Theme::canvas_bg(dark))
+                    .bg(root_bg)
                     .child(
                         canvas(
                             move |bounds: Bounds<gpui::Pixels>, _window: &mut Window, _cx: &mut App| {
@@ -1055,5 +1217,6 @@ impl Render for CanvasView {
                             ev.modifiers.shift, ev.modifiers.alt, cx);
                     })),
             )
+            .child(settings_panel)
     }
 }

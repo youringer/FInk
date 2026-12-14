@@ -5,10 +5,24 @@ use winapi::shared::minwindef::DWORD;
 use winapi::shared::windef::HWND;
 use winapi::um::winuser::{
     SetWindowPos, GetWindowLongW, SetWindowLongW, RegisterHotKey, UnregisterHotKey,
+    GetSystemMetrics, SetLayeredWindowAttributes,
     HWND_TOPMOST, HWND_NOTOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
-    GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
-    WM_HOTKEY,
+    SWP_FRAMECHANGED, SWP_SHOWWINDOW,
+    GWL_EXSTYLE, GWL_STYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED,
+    WS_CAPTION, WS_THICKFRAME, WS_SYSMENU, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+    WS_BORDER, WS_DLGFRAME,
+    LWA_ALPHA, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
+    SM_CXSCREEN, SM_CYSCREEN, WM_HOTKEY,
 };
+
+/// 窗口形态：悬浮批注覆盖层 / 普通白板窗口
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowMode {
+    /// 全屏透明置顶层，铺在任意程序之上书写
+    Overlay,
+    /// 普通独立窗口（白板）
+    Board,
+}
 
 /// 设置/取消超级置顶
 pub fn set_topmost(hwnd: HWND, topmost: bool) {
@@ -44,8 +58,103 @@ pub fn unregister_hotkey(hwnd: HWND, id: i32) {
     unsafe { UnregisterHotKey(hwnd, id) };
 }
 
+/// 注册全局热键（hwnd 地址版）
+pub fn register_hotkey_addr(hwnd_addr: usize, id: i32, mods: u32, vk: u32) -> bool {
+    if hwnd_addr == 0 { return false; }
+    register_hotkey(hwnd_addr as HWND, id, mods, vk)
+}
+
 /// 修饰键常量（LPARAM/isize 风格），供 register_hotkey 使用
 pub const MOD_CTRL: u32 = MOD_CONTROL as u32;
 pub const MOD_ALT_KEY: u32 = MOD_ALT as u32;
 pub const MOD_SHIFT_KEY: u32 = MOD_SHIFT as u32;
 pub const HOTKEY_MSG: u32 = WM_HOTKEY;
+
+/// 设置窗口为无边框（悬浮覆盖层用）
+fn set_borderless(hwnd: HWND, borderless: bool) {
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as DWORD;
+        let strip = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_BORDER | WS_DLGFRAME;
+        let new_style = if borderless { style & !strip } else { style | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU };
+        SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
+        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+
+/// 铺满主屏（多显示器时用主屏尺寸）
+fn fill_primary_screen(hwnd: HWND) {
+    let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    unsafe {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, w, h, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    }
+}
+
+/// 恢复为居中普通窗口尺寸
+fn restore_window_size(hwnd: HWND) {
+    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    let (w, h) = ((sw * 3 / 4).min(1280), (sh * 3 / 4).min(800));
+    let x = (sw - w) / 2;
+    let y = (sh - h) / 2;
+    unsafe {
+        SetWindowPos(hwnd, HWND_NOTOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    }
+}
+
+/// 设置窗口透明度（0..=255，仅对 WS_EX_LAYERED 生效）
+pub fn set_opacity(hwnd: HWND, alpha: u8) {
+    unsafe {
+        SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+    }
+}
+
+/// 切换到指定形态。
+/// Overlay：全屏透明置顶，但【默认鼠标穿透】——不挡下层应用操作，
+///         只有激活批注模式（set_annotation_active(true)）时才接收笔/触摸。
+/// Board：普通窗口，用于白板独立书写。
+pub fn set_mode(hwnd: HWND, mode: WindowMode) {
+    match mode {
+        WindowMode::Overlay => {
+            set_topmost(hwnd, true);
+            set_borderless(hwnd, true);
+            unsafe {
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as i32);
+            }
+            fill_primary_screen(hwnd);
+            // 关键：覆盖层默认穿透，否则盖住整个屏幕，下层没法用
+            set_click_through(hwnd, true);
+        }
+        WindowMode::Board => {
+            set_click_through(hwnd, false);
+            set_topmost(hwnd, false);
+            set_borderless(hwnd, false);
+            restore_window_size(hwnd);
+        }
+    }
+}
+
+/// 激活/退出批注模式（hwnd 以地址值传入，供不依赖 winapi 的上层调用）
+pub fn set_annotation_active_addr(hwnd_addr: usize, active: bool) {
+    if hwnd_addr == 0 { return; }
+    set_click_through(hwnd_addr as HWND, !active);
+}
+
+/// 激活/退出批注模式。激活时取消穿透以接收笔与触摸输入；
+/// 退出时恢复穿透，下层应用照常操作。
+pub fn set_annotation_active(hwnd: HWND, active: bool) {
+    set_click_through(hwnd, !active);
+}
+
+/// 切换窗口形态（hwnd 地址版，供上层调用）
+pub fn set_mode_addr(hwnd_addr: usize, mode: WindowMode) {
+    if hwnd_addr == 0 { return; }
+    set_mode(hwnd_addr as HWND, mode);
+}
+
+/// 当前是否处于穿透（非批注）状态
+pub fn is_click_through(hwnd: HWND) -> bool {
+    unsafe { (GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD & WS_EX_TRANSPARENT) != 0 }
+}

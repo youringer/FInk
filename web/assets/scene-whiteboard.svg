@@ -7,24 +7,24 @@
     </pattern>
   </defs>
   <rect width="800" height="440" fill="#fafbfc"/>
-  <rect x="40" y="30" width="720" height="380" rx="10" fill="url(#grid)" stroke="#d8dde4" stroke-width="1.5"/>
-  <rect x="70" y="70" width="180" height="14" rx="4" fill="#2b3240"/>
+  <rect x="40" y="30" width="720" height="380" rx="10" fill="url(#grid)" stroke="#d8d4c9" stroke-width="1.5"/>
+  <rect x="70" y="70" width="180" height="14" rx="4" fill="#1c1a17"/>
   <rect x="70" y="100" width="140" height="10" rx="4" fill="#d8dde4"/>
-  <path d="M120 300 L120 150 M120 300 L320 300" stroke="#5b6472" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-  <path d="M120 150 L112 166 M120 150 L128 166 M320 300 L304 292 M320 300 L304 308" stroke="#5b6472" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-  <path d="M120 300 C 180 250, 240 220, 300 180" stroke="#c0392b" stroke-width="4" fill="none" stroke-linecap="round"/>
-  <circle cx="300" cy="180" r="6" fill="#c0392b"/>
-  <rect x="420" y="150" width="240" height="160" rx="4" fill="none" stroke="#2563eb" stroke-width="3"/>
-  <path d="M420 150 L660 310 M660 150 L420 310" stroke="#2563eb" stroke-width="2" fill="none" opacity="0.6"/>
-  <circle cx="540" cy="230" r="70" fill="none" stroke="#16a34a" stroke-width="3"/>
-  <path d="M420 150 L480 150 M420 150 L420 210 M660 310 L600 310 M660 310 L660 250" stroke="#c0392b" stroke-width="3" fill="none"/>
+  <path d="M120 300 L120 150 M120 300 L320 300" stroke="#e8e4da" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M120 150 L112 166 M120 150 L128 166 M320 300 L304 292 M320 300 L304 308" stroke="#e8e4da" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path d="M120 300 C 180 250, 240 220, 300 180" stroke="#b23a2b" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <circle cx="300" cy="180" r="6" fill="#b23a2b"/>
+  <rect x="420" y="150" width="240" height="160" rx="4" fill="none" stroke="#b23a2b" stroke-width="3"/>
+  <path d="M420 150 L660 310 M660 150 L420 310" stroke="#b23a2b" stroke-width="2" fill="none" opacity="0.6"/>
+  <circle cx="540" cy="230" r="70" fill="none" stroke="#b23a2b" stroke-width="3"/>
+  <path d="M420 150 L480 150 M420 150 L420 210 M660 310 L600 310 M660 310 L660 250" stroke="#b23a2b" stroke-width="3" fill="none"/>
   <g transform="translate(250,350)">
-    <rect width="300" height="48" rx="12" fill="#ffffff" stroke="#d8dde4" stroke-width="1.5"/>
-    <path d="M26 24 L22 16 L34 20 L22 32" stroke="#5b6472" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-    <rect x="52" y="18" width="36" height="12" rx="3" fill="none" stroke="#5b6472" stroke-width="2"/>
-    <circle cx="120" cy="24" r="10" fill="none" stroke="#5b6472" stroke-width="2"/>
-    <path d="M170 16 L194 16 L194 32 L170 32 Z" fill="none" stroke="#5b6472" stroke-width="2"/>
-    <path d="M222 14 L234 34 L246 14" stroke="#5b6472" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-    <circle cx="278" cy="24" r="10" fill="#f2e3e0" stroke="#c0392b" stroke-width="2"/>
+    <rect width="300" height="48" rx="12" fill="#faf8f3" stroke="#d8d4c9" stroke-width="1.5"/>
+    <path d="M26 24 L22 16 L34 20 L22 32" stroke="#e8e4da" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <rect x="52" y="18" width="36" height="12" rx="3" fill="none" stroke="#e8e4da" stroke-width="2"/>
+    <circle cx="120" cy="24" r="10" fill="none" stroke="#e8e4da" stroke-width="2"/>
+    <path d="M170 16 L194 16 L194 32 L170 32 Z" fill="none" stroke="#e8e4da" stroke-width="2"/>
+    <path d="M222 14 L234 34 L246 14" stroke="#e8e4da" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <circle cx="278" cy="24" r="10" fill="#b23a2b" stroke="#b23a2b" stroke-width="2"/>
   </g>
 </svg>

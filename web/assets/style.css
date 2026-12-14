@@ -14,9 +14,9 @@
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--paper);color:var(--ink);
-  font:16px/1.8 "Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",
-       "Microsoft YaHei",serif;
+  font:16px/1.85 "Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif;
   -webkit-font-smoothing:antialiased}
+::selection{background:var(--cinnabar);color:#fff}
 .wrap{max-width:1060px;margin:0 auto;padding:0 28px}
 a{color:var(--cinnabar);text-decoration:none;border-bottom:1px solid transparent}
 a:hover{border-bottom-color:var(--cinnabar)}
@@ -35,9 +35,9 @@ nav a.cta{color:var(--paper);background:var(--cinnabar);padding:8px 16px;border:
 nav a.cta:hover{opacity:.9;border:0}
 
 /* 主视觉：非对称，左文右图 */
-.hero{padding:76px 0 56px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
-  gap:48px;align-items:center}
-.hero h1{font-size:44px;line-height:1.25;margin:0 0 20px;letter-spacing:.02em}
+.hero{padding:96px 0 64px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+  gap:52px;align-items:center}
+.hero h1{font-size:52px;line-height:1.2;margin:0 0 24px;letter-spacing:.01em}
 .hero h1 em{font-style:normal;color:var(--cinnabar);position:relative}
 .hero h1 em::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:2px;background:var(--cinnabar);opacity:.4}
 .hero p{font-size:17px;color:var(--ink-2);margin:0 0 28px;max-width:460px}

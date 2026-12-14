@@ -16,7 +16,7 @@ use winapi::shared::windef::{HWND, POINT};
 use winapi::um::commctrl::{SetWindowSubclass, RemoveWindowSubclass, DefSubclassProc};
 use winapi::um::winuser::{
     GetMessageTime, GetPointerInfo, GetPointerPenInfo, ScreenToClient,
-    WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED,
+    WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED, WM_HOTKEY,
     POINTER_INFO, POINTER_PEN_INFO, POINTER_FLAG_INCONTACT,
     PT_TOUCH, PT_PEN,
 };
@@ -27,6 +27,18 @@ pub type PointerReceiver = Receiver<PointerEvent>;
 
 thread_local! {
     static TX: RefCell<Option<PointerSender>> = const { RefCell::new(None) };
+    static HTX: RefCell<Option<HotkeySender>> = const { RefCell::new(None) };
+}
+
+/// 全局热键信号通道（发送热键 id）
+pub type HotkeySender = Sender<i32>;
+pub type HotkeyReceiver = Receiver<i32>;
+
+/// 创建热键通道
+pub fn hotkey_channel() -> HotkeyReceiver {
+    let (tx, rx) = mpsc::channel();
+    HTX.with(|cell| *cell.borrow_mut() = Some(tx));
+    rx
 }
 
 /// 创建事件通道，返回接收端。发送端交给 install。
@@ -66,6 +78,13 @@ unsafe extern "system" fn subclass_proc(
     _data: usize,
 ) -> LRESULT {
     match msg {
+        WM_HOTKEY => {
+            let id = wparam as i32;
+            HTX.with(|cell| {
+                if let Some(tx) = cell.borrow().as_ref() { let _ = tx.send(id); }
+            });
+            0
+        }
         WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
             match translate(msg, wparam, hwnd) {
                 Some(event) => {

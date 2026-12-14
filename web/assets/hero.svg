@@ -1,41 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-label="枫墨 FInk 屏幕批注界面示意">
-  <title>枫墨 FInk 屏幕批注界面</title>
-  <desc>展示在文档上用红笔圈画重点、蓝色箭头标注，顶部为浮动工具栏</desc>
-  <rect width="1200" height="720" fill="#eef0f3"/>
-  <rect x="70" y="70" width="1060" height="600" rx="12" fill="#ffffff" stroke="#d8dde4" stroke-width="1.5"/>
-  <rect x="70" y="70" width="1060" height="52" rx="12" fill="#f7f8fa"/>
-  <circle cx="100" cy="96" r="6" fill="#ff6b6b"/><circle cx="122" cy="96" r="6" fill="#ffd166"/><circle cx="144" cy="96" r="6" fill="#52c41a"/>
-  <rect x="600" y="86" width="200" height="20" rx="6" fill="#eceff3"/>
-  <rect x="70" y="122" width="1060" height="548" fill="#ffffff"/>
-  <rect x="140" y="175" width="420" height="22" rx="5" fill="#2b3240"/>
-  <rect x="140" y="215" width="560" height="13" rx="5" fill="#d8dde4"/>
-  <rect x="140" y="242" width="520" height="13" rx="5" fill="#d8dde4"/>
-  <rect x="140" y="269" width="410" height="13" rx="5" fill="#d8dde4"/>
-  <rect x="140" y="330" width="300" height="22" rx="5" fill="#2b3240"/>
-  <rect x="140" y="372" width="480" height="13" rx="5" fill="#d8dde4"/>
-  <rect x="140" y="399" width="440" height="13" rx="5" fill="#d8dde4"/>
-  <rect x="140" y="470" width="220" height="13" rx="5" fill="#d8dde4"/>
-  <rect x="140" y="497" width="180" height="13" rx="5" fill="#d8dde4"/>
-  <path d="M132 168 C 128 200, 130 210, 145 208 C 300 200, 560 202, 575 212 C 590 220, 585 195, 560 190 C 460 176, 250 178, 150 184 C 138 185, 134 178, 132 168 Z" fill="#c0392b" opacity="0.82"/>
-  <path d="M140 322 C 300 318, 400 320, 448 326" stroke="#c0392b" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.85"/>
-  <path d="M700 300 C 760 330, 810 360, 880 400" stroke="#2563eb" stroke-width="4.5" fill="none" stroke-linecap="round"/>
-  <path d="M880 400 L 862 384 M880 400 L 866 376" stroke="#2563eb" stroke-width="4.5" fill="none" stroke-linecap="round"/>
-  <path d="M150 462 C 260 458, 320 460, 366 466" stroke="#16a34a" stroke-width="3.5" fill="none" stroke-linecap="round" opacity="0.9"/>
-  <g transform="translate(300,560)">
-    <rect x="0" y="0" width="600" height="60" rx="14" fill="#ffffff" stroke="#d8dde4" stroke-width="1.5"/>
-    <rect x="16" y="12" width="52" height="36" rx="8" fill="#f2e3e0"/>
-    <path d="M42 18 L42 42 M30 30 L54 30" stroke="#c0392b" stroke-width="3" stroke-linecap="round"/>
-    <rect x="78" y="12" width="52" height="36" rx="8" fill="#eceff3"/>
-    <path d="M92 40 L104 20 L116 40" stroke="#5b6472" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-    <rect x="140" y="12" width="52" height="36" rx="8" fill="#eceff3"/>
-    <path d="M152 22 L180 22 M152 30 L180 30 M152 38 L172 38" stroke="#5b6472" stroke-width="2.5" stroke-linecap="round"/>
-    <rect x="202" y="12" width="52" height="36" rx="8" fill="#eceff3"/>
-    <circle cx="228" cy="30" r="11" stroke="#5b6472" stroke-width="2.5" fill="none"/>
-    <line x1="268" y1="18" x2="268" y2="42" stroke="#e3e7ed" stroke-width="1.5"/>
-    <circle cx="292" cy="30" r="11" fill="#1f2430"/><circle cx="322" cy="30" r="11" fill="#c0392b"/><circle cx="352" cy="30" r="11" fill="#2563eb"/><circle cx="382" cy="30" r="11" fill="#16a34a"/><circle cx="412" cy="30" r="11" fill="#f59e0b"/>
-    <line x1="440" y1="18" x2="440" y2="42" stroke="#e3e7ed" stroke-width="1.5"/>
-    <text x="462" y="36" font-family="sans-serif" font-size="14" fill="#5b6472">撤销</text>
-    <text x="516" y="36" font-family="sans-serif" font-size="14" fill="#5b6472">重做</text>
-    <text x="570" y="36" font-family="sans-serif" font-size="14" fill="#5b6472">清屏</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-label="枫墨 FInk 批注界面示意：纸上朱砂圈注与悬浮工具条">
+  <title>枫墨 FInk 批注界面</title>
+  <desc>一张文档上用朱砂笔圈画重点、手写箭头标注，下方为极简悬浮工具条</desc>
+  <defs>
+    <filter id="paper" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="18" flood-color="#1c1a17" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="720" fill="#e9e5da"/>
+  <rect x="90" y="56" width="1020" height="608" fill="#faf8f3" filter="url(#paper)"/>
+
+  <text x="150" y="132" font-family="Georgia,serif" font-size="34" fill="#1c1a17">On the nature of ink</text>
+  <line x1="150" y1="152" x2="1050" y2="152" stroke="#d8d4c9" stroke-width="1.5"/>
+  <text x="150" y="196" font-family="Georgia,serif" font-size="17" fill="#5a564e">A stroke begins with pressure, and ends with intention.</text>
+  <text x="150" y="226" font-family="Georgia,serif" font-size="17" fill="#5a564e">The hand does not follow the line — the line follows the hand.</text>
+  <text x="150" y="256" font-family="Georgia,serif" font-size="17" fill="#5a564e">What remains on the page is the trace of a decision.</text>
+
+  <text x="150" y="330" font-family="Georgia,serif" font-size="22" fill="#1c1a17">I. Pressure and intent</text>
+  <text x="150" y="372" font-family="Georgia,serif" font-size="17" fill="#5a564e">Every mark carries two quantities: where it goes, and how it arrived.</text>
+  <text x="150" y="402" font-family="Georgia,serif" font-size="17" fill="#5a564e">The first is geometry. The second is pressure, speed, and hesitation.</text>
+
+  <path d="M138 312 C 138 300, 150 296, 175 296 C 330 292, 470 294, 500 300 C 516 304, 518 322, 500 326 C 430 336, 250 332, 172 330 C 150 329, 138 324, 138 312 Z"
+        fill="none" stroke="#b23a2b" stroke-width="5" stroke-linecap="round" opacity="0.9"/>
+  <path d="M150 352 C 320 350, 440 352, 510 358" stroke="#b23a2b" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.85"/>
+  <path d="M520 358 L 500 346 M520 358 L 498 366" stroke="#b23a2b" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.85"/>
+  <path d="M155 436 C 280 432, 360 434, 430 440" stroke="#b23a2b" stroke-width="3.5" fill="none" stroke-linecap="round" opacity="0.75"/>
+
+  <rect x="150" y="478" width="300" height="2" fill="#d8d4c9"/>
+  <text x="150" y="512" font-family="Georgia,serif" font-size="15" fill="#8a8478">— margin notes, in cinnabar</text>
+
+  <g transform="translate(338,570)">
+    <rect x="0" y="0" width="524" height="62" fill="#1c1a17"/>
+    <rect x="18" y="15" width="46" height="32" fill="#b23a2b"/>
+    <path d="M41 21 L41 41 M31 31 L51 31" stroke="#faf8f3" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M92 39 L104 21 L116 39" stroke="#e8e4da" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+    <path d="M150 23 L178 23 M150 32 L178 32 M150 41 L166 41" stroke="#e8e4da" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+    <circle cx="212" cy="31" r="12" fill="none" stroke="#e8e4da" stroke-width="2.8"/>
+    <line x1="248" y1="17" x2="248" y2="45" stroke="#4a463e" stroke-width="1.5"/>
+    <circle cx="278" cy="31" r="11" fill="#1c1a17" stroke="#e8e4da" stroke-width="2"/>
+    <circle cx="312" cy="31" r="11" fill="#b23a2b"/>
+    <circle cx="346" cy="31" r="11" fill="#6b7f8c"/>
+    <circle cx="380" cy="31" r="11" fill="#8d9a6a"/>
+    <circle cx="414" cy="31" r="11" fill="#c9a227"/>
+    <line x1="450" y1="17" x2="450" y2="45" stroke="#4a463e" stroke-width="1.5"/>
+    <text x="470" y="37" font-family="system-ui,sans-serif" font-size="13" fill="#e8e4da">FInk</text>
   </g>
 </svg>

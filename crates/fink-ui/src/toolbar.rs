@@ -101,7 +101,9 @@ pub fn render_toolbar(
         .child(button("undo", "撤销", view, cx, |v, cx| v.undo(cx)))
         .child(button("redo", "重做", view, cx, |v, cx| v.redo(cx)))
         .child(button("clear", "清屏", view, cx, |v, cx| v.clear(cx)))
-        .child(button("theme", if view.dark_mode { "浅色" } else { "深色" }, view, cx, |v, cx| v.toggle_theme(cx)));
+        .child(button("theme", if view.dark_mode { "浅色" } else { "深色" }, view, cx, |v, cx| v.toggle_theme(cx)))
+        .child(button("settings", "设置", view, cx, |v, cx| v.toggle_settings(cx)))
+        .child(button("update", "检查更新", view, cx, |v, cx| v.check_update(cx)));
 
     // 橡皮模式（选中橡皮时显示）
     if view.tool == Tool::Eraser {
@@ -132,6 +134,16 @@ pub fn render_toolbar(
         .child(button("save", "保存", view, cx, |v, cx| v.save_document(cx)))
         .child(button("open", "打开", view, cx, |v, cx| v.open_document(cx)))
         .child(button("playback", "回放", view, cx, |v, cx| v.start_playback(cx)));
+
+    // 窗口形态：悬浮批注 ↔ 白板
+    let mode_label = match view.window_mode {
+        fink_platform::WindowMode::Overlay => "白板模式",
+        fink_platform::WindowMode::Board => "悬浮批注",
+    };
+    let ann_label = if view.annotating { "完成批注" } else { "开始批注" };
+    bar = bar
+        .child(button("window-mode", mode_label, view, cx, |v, cx| v.toggle_window_mode(cx)))
+        .child(button("annotation", ann_label, view, cx, |v, cx| v.toggle_annotation(cx)));
 
     // 教学工具
     bar.child(button("countdown", "计时60", view, cx, |v, cx| v.start_countdown(cx)))

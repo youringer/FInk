@@ -11,4 +11,4 @@ pub mod updater;
 
 pub use manifest::{UpdateChannel, UpdateManifest, UpdateRelease};
 pub use mirror::{Mirror, MirrorPool};
-pub use updater::{UpdateCheck, UpdateStatus, Updater};
+pub use updater::{UpdateCheck, UpdateStatus, Updater, UpdaterConfig};
