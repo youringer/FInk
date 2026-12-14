@@ -672,10 +672,12 @@ impl CanvasView {
             fink_platform::WindowMode::Overlay => fink_platform::WindowMode::Board,
             fink_platform::WindowMode::Board => fink_platform::WindowMode::Overlay,
         };
-        self.annotating = false;
         fink_platform::set_mode_addr(self.hwnd, self.window_mode);
+        // 一键进入可写状态：切到悬浮层就解除穿透，不用再点"开始批注"或按热键
+        self.annotating = self.window_mode == fink_platform::WindowMode::Overlay;
+        fink_platform::set_annotation_active_addr(self.hwnd, self.annotating);
         self.status = match self.window_mode {
-            fink_platform::WindowMode::Overlay => "悬浮批注（穿透）".to_string(),
+            fink_platform::WindowMode::Overlay => "悬浮批注中 · 点「完成」回到穿透".to_string(),
             fink_platform::WindowMode::Board => "白板窗口".to_string(),
         };
         cx.notify();
@@ -1196,7 +1198,7 @@ impl Render for CanvasView {
         let dark = self.dark_mode;
         let tool_label = self.tool.label().to_string();
         let stroke_count = self.stroke_count();
-        let segments = self.last_segments;
+        let _segments = self.last_segments;
         let page_info = format!("{} / {}", self.doc.current + 1, self.doc.page_count());
         let status = self.status.clone();
         let countdown_text = if self.countdown.is_running() {
@@ -1206,7 +1208,9 @@ impl Render for CanvasView {
         };
         let picked_text = self.last_picked.clone().unwrap_or_default();
         let overlay = self.window_mode == fink_platform::WindowMode::Overlay;
-        let settings_panel: gpui::AnyElement = if !overlay && self.show_settings {
+        // 悬浮层也显示工具栏：切到悬浮即进入批注（不穿透），工具栏可点，
+        // 用户能一键点「完成」回到穿透，不必记热键。
+        let settings_panel: gpui::AnyElement = if self.show_settings {
             crate::settings_view::render_settings(self, cx).into_any_element()
         } else {
             div().into_any_element()
@@ -1214,9 +1218,7 @@ impl Render for CanvasView {
         // 悬浮覆盖层：整窗透明，不显示信息栏/工具栏（穿透时点不到，批注时靠热键唤醒）
         let root_bg = if overlay { gpui::rgba(0x00_000000) } else { Theme::canvas_bg(dark) };
         let toolbar_el = crate::toolbar::render_toolbar(self, cx);
-        let chrome: gpui::AnyElement = if overlay {
-            div().into_any_element()
-        } else {
+        let chrome: gpui::AnyElement = {
             div()
                 .flex()
                 .flex_col()
@@ -1239,14 +1241,14 @@ impl Render for CanvasView {
                         )
                         .child(
                             div()
-                                .ml(gpui::px(12.))
+                                .ml(gpui::px(16.))
                                 .text_size(gpui::px(12.))
                                 .text_color(Theme::muted(dark))
                                 .child(format!(
-                                    "工具：{}　笔迹：{}　段：{}　页：{}{}　{}　{}{}",
-                                    tool_label, stroke_count, segments, page_info, countdown_text,
-                                    picked_text, status,
-                                    if show_grid { "网格开" } else { "网格关" }
+                                    "{} · {} · {} 笔{}{}{}",
+                                    status, page_info, tool_label, stroke_count,
+                                    if countdown_text.is_empty() { String::new() } else { format!(" · {}", countdown_text) },
+                                    if picked_text.is_empty() { String::new() } else { format!(" · {}", picked_text) },
                                 )),
                         ),
                 )
@@ -1289,7 +1291,7 @@ impl Render for CanvasView {
                                         guard += 1;
                                     }
                                     let ((gx0, gx1), (gy0, gy1), step) = grid;
-                                    let (gr, gg, gb) = if dark { (0.16, 0.19, 0.24) } else { (0.86, 0.88, 0.91) };
+                                    let (gr, gg, gb) = if dark { (0.20, 0.23, 0.28) } else { (0.92, 0.93, 0.95) };
                                     let mut x = gx0;
                                     while x <= gx1 {
                                         let (ax, ay) = view.world_to_screen(x, gy0);
@@ -1298,7 +1300,7 @@ impl Render for CanvasView {
                                         b.move_to(Point { x: gpui::px(ax), y: gpui::px(ay) });
                                         b.line_to(Point { x: gpui::px(bx), y: gpui::px(by) });
                                         if let Ok(p) = b.build() {
-                                            rendered.push((p, (gr, gg, gb, 0.55)));
+                                            rendered.push((p, (gr, gg, gb, 0.35)));
                                         }
                                         x += step;
                                     }
@@ -1310,7 +1312,7 @@ impl Render for CanvasView {
                                         b.move_to(Point { x: gpui::px(ax), y: gpui::px(ay) });
                                         b.line_to(Point { x: gpui::px(bx), y: gpui::px(by) });
                                         if let Ok(p) = b.build() {
-                                            rendered.push((p, (gr, gg, gb, 0.55)));
+                                            rendered.push((p, (gr, gg, gb, 0.35)));
                                         }
                                         y += step;
                                     }

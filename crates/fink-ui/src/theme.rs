@@ -14,7 +14,8 @@ impl Theme {
         if dark { gpui::rgb(0x9aa5b4) } else { gpui::rgb(0x6b7280) }
     }
     pub fn toolbar_bg(dark: bool) -> Rgba {
-        if dark { gpui::rgba(0xff_1c222b) } else { gpui::rgba(0xff_f5f7fa) }
+        // 注意：GPUI rgba() 期望 0xRRGGBBAA（不是 0xAARRGGBB）
+        if dark { gpui::rgba(0x1c222bff) } else { gpui::rgba(0xf5f7faff) }
     }
     pub fn toolbar_border(dark: bool) -> Rgba {
         if dark { gpui::rgb(0x2c3542) } else { gpui::rgb(0xe3e7ed) }
@@ -27,7 +28,8 @@ impl Theme {
         if dark { gpui::rgb(0x14181f) } else { gpui::rgb(0xfafbfc) }
     }
     pub fn selected_tool_bg(dark: bool) -> Rgba {
-        if dark { gpui::rgba(0x38c0392b) } else { gpui::rgba(0x26c0392b) }
+        // 0xRRGGBBAA
+        if dark { gpui::rgba(0xc0392b38) } else { gpui::rgba(0xc0392b26) }
     }
 }
 
