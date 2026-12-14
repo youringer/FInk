@@ -682,18 +682,14 @@ impl CanvasView {
 
     /// 切换工具栏弹出面板（再点同一个收起）
     pub fn toggle_panel(&mut self, which: crate::toolbar::Panel, cx: &mut Context<Self>) {
-        use crate::toolbar::Panel;
         let cur = self.toolbar_state.panel;
         self.toolbar_state.panel = if cur == Some(which) { None } else { Some(which) };
         cx.notify();
     }
 
-    /// 关闭工具栏弹出面板
-    pub fn close_panel(&mut self, cx: &mut Context<Self>) {
-        if self.toolbar_state.panel.is_some() {
-            self.toolbar_state.panel = None;
-            cx.notify();
-        }
+    /// 关闭工具栏弹出面板（不触发重绘，用于落笔时收起）
+    pub fn close_panel(&mut self) {
+        self.toolbar_state.panel = None;
     }
 
     /// 退出程序：先存盘再结束进程
@@ -1263,6 +1259,8 @@ impl CanvasView {
         if ev.button != MouseButton::Left {
             return;
         }
+        // 落笔时收起工具栏弹出面板（避免面板挡住书写区）
+        self.close_panel();
         self.begin_stroke(ev.position.x.as_f32(), ev.position.y.as_f32(), 1.0);
     }
 
@@ -1482,11 +1480,70 @@ impl Render for CanvasView {
                     .into_any_element()
             }
             fink_platform::WindowMode::Board => {
+                // 白板：信息栏 + 画布 + 底部工具栏 + 视频展台
                 div()
-                    .size_full().flex().flex_col()
+                    .size_full().relative().flex().flex_col()
                     .bg(Theme::canvas_bg(dark))
                     .child(chrome)
-                    .child(canvas_area)
+                    .child(
+                        div().flex_1().relative()
+                            .child(canvas_area)
+                            .child(if self.exhibit_open {
+                                div()
+                                    .absolute().top(gpui::px(16.)).right(gpui::px(16.))
+                                    .w(gpui::px(300.)).h(gpui::px(210.))
+                                    .bg(Theme::toolbar_bg(dark))
+                                    .border_1().border_color(Theme::toolbar_border(dark))
+                                    .rounded(gpui::px(10.))
+                                    .flex().flex_col().items_center().justify_center().gap(gpui::px(6.))
+                                    .child(div().text_size(gpui::px(13.)).text_color(Theme::ink(dark))
+                                        .child(if self.exhibit_frozen { "视频展台 · 已定格" } else { "视频展台" }))
+                                    .child(div().w(gpui::px(270.)).h(gpui::px(140.))
+                                        .bg(gpui::rgba(0x11_000000)).rounded(gpui::px(6.)).overflow_hidden()
+                                        .child({
+                                            let frame = self.exhibit_frame.clone();
+                                            if let Some(path) = frame {
+                                                gpui::img(path.as_path()).w_full().h_full().into_any_element()
+                                            } else {
+                                                div().size_full().flex().items_center().justify_center()
+                                                    .text_size(gpui::px(11.)).text_color(Theme::muted(dark))
+                                                    .child(if self.exhibit_error.is_some() { "屏幕采集不可用" } else { "正在采集屏幕…" })
+                                                    .into_any_element()
+                                            }
+                                        }))
+                                    .child(
+                                        div().flex().gap(gpui::px(6.))
+                                            .child(
+                                                div().id("ex-refresh").px(gpui::px(9.)).py(gpui::px(3.))
+                                                    .rounded(gpui::px(5.)).bg(Theme::selected_tool_bg(dark))
+                                                    .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
+                                                    .child("抓拍")
+                                                    .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.refresh_exhibit(cx))),
+                                            )
+                                            .child(
+                                                div().id("ex-freeze").px(gpui::px(9.)).py(gpui::px(3.))
+                                                    .rounded(gpui::px(5.)).bg(Theme::selected_tool_bg(dark))
+                                                    .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
+                                                    .child("定格")
+                                                    .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.toggle_exhibit_freeze(cx))),
+                                            )
+                                            .child(
+                                                div().id("ex-close").px(gpui::px(9.)).py(gpui::px(3.))
+                                                    .rounded(gpui::px(5.)).bg(Theme::selected_tool_bg(dark))
+                                                    .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
+                                                    .child("关闭")
+                                                    .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.toggle_exhibit(cx))),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                div().into_any_element()
+                            }),
+                    )
+                    .child(
+                        div().flex().justify_center().pb(gpui::px(12.))
+                            .child(crate::toolbar::render_toolbar(self, cx, &self.toolbar_state)),
+                    )
                     .child(settings_panel)
                     .into_any_element()
             }

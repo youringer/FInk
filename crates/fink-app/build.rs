@@ -1,6 +1,12 @@
-//! 把应用图标嵌入 Windows exe 资源。
-//! 仅嵌入 ICON，不嵌入 manifest —— GPUI 的 windows-manifest 已提供清单，
-//! 再塞一份会造成 "multiple non-default manifests" 链接警告。
+//! 把应用图标嵌入 Windows exe 资源（资源 ID 1 = assets/fink.ico）。
+//!
+//! 清单说明：MinGW 的 windres 总会自行生成一份默认 manifest，若此处再显式声明
+//! RT_MANIFEST，exe 就会出现两份 ID 1 的清单，链接器报
+//! ".rsrc merge failure: multiple non-default manifests"，且生效的清单不确定。
+//! 因此这里只嵌图标：
+//!   · DPI 感知改为运行时调用 SetProcessDpiAwarenessContext（见 main.rs）
+//!   · UIAccess 超级置顶需要受信任路径 + 签名，故主 exe 保持 uiAccess=false
+//!     （绿色版可从任意目录启动）；变体见 assets/app.uia.manifest
 //! windres 由构建环境（env.bat / PATH）提供；不可用时跳过，不影响功能。
 
 #[cfg(windows)]
@@ -10,11 +16,13 @@ fn main() {
 
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let icon = manifest_dir.join("../../assets/fink.ico");
+    let manifest = manifest_dir.join("../../assets/app.manifest");
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let rc = out_dir.join("fink-icon.rc");
     let obj = out_dir.join("fink-icon.o");
 
     println!("cargo:rerun-if-changed={}", icon.display());
+    println!("cargo:rerun-if-changed={}", manifest.display());
 
     if !icon.exists() {
         println!("cargo:warning=图标文件缺失，跳过嵌入: {}", icon.display());

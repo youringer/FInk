@@ -27,11 +27,11 @@ impl UpdateChannel {
 /// 一个可下载的版本发布
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateRelease {
-    /// 版本号，如 "1.2.0"
+    /// 版本号，如 "1.3.0"
     pub version: String,
     /// 通道
     pub channel: UpdateChannel,
-    /// GitHub Release 的 tag（如 "v1.2.0"）。为空时回退为 version
+    /// GitHub Release 的 tag（如 "v1.3.0"）。为空时回退为 version
     #[serde(default)]
     pub tag: String,
     /// 发布资源文件名（由 mirror + asset_base + tag 拼成完整地址）
@@ -77,33 +77,33 @@ mod tests {
 
     fn manifest() -> UpdateManifest {
         UpdateManifest {
-            latest: "1.2.0".into(),
+            latest: "1.3.0".into(),
             releases: vec![
                 UpdateRelease {
-                    version: "1.2.0".into(),
-                    tag: "v1.2.0".into(),
+                    version: "1.3.0".into(),
+                    tag: "v1.3.0".into(),
                     channel: UpdateChannel::Stable,
-                    asset: "fink-1.2.0-x64.zip".into(),
+                    asset: "fink-1.3.0-x64.zip".into(),
                     sha256: "abc".into(),
                     size: 100,
                     notes: String::new(),
                     published_at: String::new(),
                 },
                 UpdateRelease {
-                    version: "1.2.0".into(),
-                    tag: "v1.2.0".into(),
+                    version: "1.3.0".into(),
+                    tag: "v1.3.0".into(),
                     channel: UpdateChannel::Stable,
-                    asset: "fink-1.2.0-x64.zip".into(),
+                    asset: "fink-1.3.0-x64.zip".into(),
                     sha256: "def".into(),
                     size: 200,
                     notes: "新功能".into(),
                     published_at: "2026-12-13".into(),
                 },
                 UpdateRelease {
-                    version: "1.2.0-beta".into(),
-                    tag: "v1.2.0-beta".into(),
+                    version: "1.3.0-beta".into(),
+                    tag: "v1.3.0-beta".into(),
                     channel: UpdateChannel::Beta,
-                    asset: "fink-1.2.0-beta.zip".into(),
+                    asset: "fink-1.3.0-beta.zip".into(),
                     sha256: "ghi".into(),
                     size: 300,
                     notes: String::new(),
@@ -117,7 +117,7 @@ mod tests {
     fn picks_latest_stable() {
         let m = manifest();
         let r = m.release_for(UpdateChannel::Stable).unwrap();
-        assert_eq!(r.version, "1.2.0");
+        assert_eq!(r.version, "1.3.0");
     }
 
     #[test]

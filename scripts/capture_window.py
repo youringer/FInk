@@ -24,7 +24,7 @@ def find_fink_window():
     snap = k.CreateToolhelp32Snapshot(0x2, 0); pe = PE(); pe.dwSize = ctypes.sizeof(PE); pids = []
     if k.Process32First(snap, ctypes.byref(pe)):
         while True:
-            if b'fink-app' in pe.szExeFile.lower(): pids.append(pe.th32ProcessID)
+            if b'fink' in pe.szExeFile.lower(): pids.append(pe.th32ProcessID)
             if not k.Process32Next(snap, ctypes.byref(pe)): break
     found = []
     EP = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
