@@ -105,17 +105,6 @@ pub enum EraseMode {
     Stroke,
 }
 
-/// 悬浮主栏的二级菜单类型
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SubMenu {
-    /// 几何工具子菜单
-    Shapes,
-    /// 调色盘子菜单
-    Colors,
-    /// 更多工具（页面/视图/场景/教学）
-    More,
-}
-
 /// 回放播放状态
 struct PlaybackState {
     frames: Vec<Vec<Stroke>>,
@@ -209,12 +198,17 @@ pub struct CanvasView {
     pub blocker_enabled: bool,
     /// 上次前台窗口标题（避免重复处理）
     last_foreground_title: String,
-    /// 悬浮主栏当前展开的二级菜单
-    pub submenu: Option<SubMenu>,
     /// 白板内嵌视频展台是否显示
     pub exhibit_open: bool,
     /// 视频展台定格
     pub exhibit_frozen: bool,
+    /// 视频展台最近抓取的画面（BMP 路径，带序号避免图片缓存）
+    pub exhibit_frame: Option<std::path::PathBuf>,
+    /// 展台采集错误提示
+    pub exhibit_error: Option<String>,
+    exhibit_frame_seq: u64,
+    /// 上次展台刷新时刻（毫秒）
+    last_exhibit_refresh: f64,
     /// 上次拦截检测时刻
     last_blocker_check: f64,
     /// 系统托盘图标（持有到窗口关闭）
@@ -268,9 +262,12 @@ impl CanvasView {
             topmost_vote: fink_platform::TopmostVote::default(),
             blocker_enabled: false,
             last_foreground_title: String::new(),
-            submenu: None,
             exhibit_open: false,
             exhibit_frozen: false,
+            exhibit_frame: None,
+            exhibit_error: None,
+            exhibit_frame_seq: 0,
+            last_exhibit_refresh: 0.0,
             last_blocker_check: 0.0,
             tray: None,
         };
@@ -865,7 +862,34 @@ impl CanvasView {
     /// 切换白板内嵌视频展台
     pub fn toggle_exhibit(&mut self, cx: &mut Context<Self>) {
         self.exhibit_open = !self.exhibit_open;
+        if self.exhibit_open { self.refresh_exhibit(cx); }
         self.status = if self.exhibit_open { "视频展台已打开" } else { "视频展台已关闭" }.to_string();
+        cx.notify();
+    }
+
+    /// 抓取屏幕一帧作为展台画面（实物展台：屏幕区域采集）
+    pub fn refresh_exhibit(&mut self, cx: &mut Context<Self>) {
+        if self.exhibit_frozen { return; }
+        let input = fink_platform::ExhibitInput::Screen;
+        match fink_platform::grab_frame(&input) {
+            Ok(frame) => {
+                self.exhibit_error = None;
+                self.exhibit_frame_seq = self.exhibit_frame_seq.wrapping_add(1);
+                let path = std::path::PathBuf::from(format!(
+                    "E:/FInk/tmp/exhibit_{}.bmp", self.exhibit_frame_seq
+                ));
+                if let Err(e) = fink_platform::save_bmp(&frame, &path) {
+                    self.status = format!("展台抓帧失败: {}", e);
+                } else {
+                    self.exhibit_frame = Some(path);
+                }
+            }
+            Err(e) => {
+                self.exhibit_error = Some(e.to_string());
+                self.status = format!("展台采集失败: {}", e);
+            }
+        }
+        self.last_exhibit_refresh = Self::now_ms();
         cx.notify();
     }
 
@@ -873,26 +897,6 @@ impl CanvasView {
     pub fn toggle_exhibit_freeze(&mut self, cx: &mut Context<Self>) {
         self.exhibit_frozen = !self.exhibit_frozen;
         cx.notify();
-    }
-
-    /// 切换二级菜单（再点同一个则收起）
-    pub fn toggle_submenu(&mut self, which: SubMenu, cx: &mut Context<Self>) {
-        self.submenu = if self.submenu == Some(which) { None } else { Some(which) };
-        if self.hwnd != 0 && self.window_mode == fink_platform::WindowMode::FloatingBar {
-            fink_platform::place_floating_bar_with_menu(self.hwnd as _, self.submenu.is_some());
-        }
-        cx.notify();
-    }
-
-    /// 关闭二级菜单
-    pub fn close_submenu(&mut self, cx: &mut Context<Self>) {
-        if self.submenu.is_some() {
-            self.submenu = None;
-            if self.hwnd != 0 && self.window_mode == fink_platform::WindowMode::FloatingBar {
-                fink_platform::place_floating_bar_with_menu(self.hwnd as _, false);
-            }
-            cx.notify();
-        }
     }
 
     /// 切换悬浮窗拦截（检测前台 PPT/白板自动浮上去批注）
@@ -1324,7 +1328,6 @@ impl Render for CanvasView {
                                 )),
                         ),
                 )
-                .child(crate::toolbar::render_toolbar(self, cx))
                 .into_any_element()
         };
 
@@ -1431,45 +1434,15 @@ impl Render for CanvasView {
                     }))
             .into_any_element();
 
-        // 按形态组装：悬浮栏只显示主栏；批注层透明+主栏+画布；白板含信息栏+画布
+        // 双窗口架构：本窗口只画画布。工具栏在独立的悬浮条窗口，永远固定在底部可点。
         match self.window_mode {
             fink_platform::WindowMode::FloatingBar => {
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(gpui::rgba(0x00_000000))
-                    .child(crate::toolbar::render_toolbar(self, cx))
-                    .into_any_element()
+                // 悬浮栏形态下批注层完全透明且不接收输入（工具栏窗口负责交互）
+                div().size_full().bg(gpui::rgba(0x00_000000)).into_any_element()
             }
             fink_platform::WindowMode::Overlay => {
-                // 批注层：画布 absolute 铺满；flex 占位把工具栏推到底部居中
-                div()
-                    .size_full()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .bg(gpui::rgba(0x00_000000))
-                    .child(
-                        div()
-                            .absolute()
-                            .top(gpui::px(0.))
-                            .left(gpui::px(0.))
-                            .right(gpui::px(0.))
-                            .bottom(gpui::px(0.))
-                            .child(canvas_area),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex()
-                            .justify_center()
-                            .pb(gpui::px(24.))
-                            .child(crate::toolbar::render_toolbar(self, cx)),
-                    )
-                    .child(settings_panel)
-                    .into_any_element()
+                // 批注层：全屏透明，只有笔迹
+                div().size_full().bg(gpui::rgba(0x00_000000)).child(canvas_area).into_any_element()
             }
             fink_platform::WindowMode::Board => {
                 div()
@@ -1485,34 +1458,47 @@ impl Render for CanvasView {
                             .absolute()
                             .top(gpui::px(120.))
                             .right(gpui::px(20.))
-                            .w(gpui::px(280.))
-                            .h(gpui::px(210.))
+                            .w(gpui::px(320.))
+                            .h(gpui::px(250.))
                             .bg(Theme::toolbar_bg(dark))
-                            .border_1()
-                            .border_color(Theme::toolbar_border(dark))
+                            .border_1().border_color(Theme::toolbar_border(dark))
                             .rounded(gpui::px(10.))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
+                            .flex().flex_col().items_center()
                             .child(
-                                div()
-                                    .text_size(gpui::px(14.))
-                                    .text_color(Theme::ink(dark))
-                                    .child(if self.exhibit_frozen { "视频展台 · 已定格" } else { "视频展台" }),
+                                div().mt(gpui::px(6.)).mb(gpui::px(6.))
+                                    .text_size(gpui::px(13.)).text_color(Theme::ink(dark))
+                                    .child(if self.exhibit_frozen { "视频展台 · 已定格" } else { "视频展台 · 屏幕采集" }),
                             )
                             .child(
                                 div()
-                                    .mt(gpui::px(10.))
-                                    .text_size(gpui::px(11.))
-                                    .text_color(Theme::muted(dark))
-                                    .child("摄像头画面（需设备接入）"),
+                                    .w(gpui::px(300.)).h(gpui::px(175.))
+                                    .bg(gpui::rgba(0x11_000000))
+                                    .rounded(gpui::px(6.))
+                                    .overflow_hidden()
+                                    .child({
+                                        let frame = self.exhibit_frame.clone();
+                                        if let Some(path) = frame {
+                                            gpui::img(path.as_path()).w_full().h_full().into_any_element()
+                                        } else {
+                                            div().flex().flex_col().items_center().justify_center().size_full()
+                                                .gap(gpui::px(6.))
+                                                .child(div().text_size(gpui::px(11.)).text_color(Theme::muted(dark))
+                                                    .child(if self.exhibit_error.is_some() { "屏幕采集不可用" } else { "正在采集屏幕…" }))
+                                                .child(div().text_size(gpui::px(10.)).text_color(Theme::muted(dark))
+                                                    .child(if self.exhibit_error.is_some() { "点「抓拍」重试（需交互桌面）" } else { "" }))
+                                                .into_any_element()
+                                        }
+                                    }),
                             )
                             .child(
-                                div()
-                                    .mt(gpui::px(12.))
-                                    .flex()
-                                    .gap(gpui::px(8.))
+                                div().mt(gpui::px(8.)).flex().gap(gpui::px(8.))
+                                    .child(
+                                        div().id("exhibit-refresh").px(gpui::px(10.)).py(gpui::px(4.))
+                                            .rounded(gpui::px(6.)).bg(Theme::selected_tool_bg(dark))
+                                            .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
+                                            .child("抓拍")
+                                            .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.refresh_exhibit(cx))),
+                                    )
                                     .child(
                                         div().id("exhibit-freeze").px(gpui::px(10.)).py(gpui::px(4.))
                                             .rounded(gpui::px(6.)).bg(Theme::selected_tool_bg(dark))

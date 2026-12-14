@@ -167,8 +167,8 @@ mod tests {
             probe: true,
         };
         assert_eq!(
-            m.wrap("https://github.com/youringer/FInk/releases/download/v0.9.0/f.zip"),
-            "https://v4.gh-proxy.org/https://github.com/youringer/FInk/releases/download/v0.9.0/f.zip"
+            m.wrap("https://github.com/youringer/FInk/releases/download/v1.0.0/f.zip"),
+            "https://v4.gh-proxy.org/https://github.com/youringer/FInk/releases/download/v1.0.0/f.zip"
         );
     }
 

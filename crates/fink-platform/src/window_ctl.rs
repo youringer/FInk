@@ -78,7 +78,7 @@ pub const MOD_SHIFT_KEY: u32 = MOD_SHIFT as u32;
 pub const HOTKEY_MSG: u32 = WM_HOTKEY;
 
 /// 设置窗口为无边框（悬浮覆盖层用）
-fn set_borderless(hwnd: HWND, borderless: bool) {
+pub fn set_borderless(hwnd: HWND, borderless: bool) {
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as DWORD;
         let strip = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_BORDER | WS_DLGFRAME;
@@ -99,6 +99,14 @@ fn fill_primary_screen(hwnd: HWND) {
 }
 
 /// 恢复为居中普通窗口尺寸
+/// 悬浮主栏窗口：置顶、无边框、不穿透（按钮可点）
+pub fn setup_toolbar_window(hwnd: HWND) {
+    set_topmost(hwnd, true);
+    set_click_through(hwnd, false);
+    set_borderless(hwnd, true);
+    place_floating_bar(hwnd);
+}
+
 /// 把悬浮主栏放到屏幕底部居中。菜单展开时加高窗口，主栏仍贴底。
 pub fn place_floating_bar(hwnd: HWND) {
     place_floating_bar_with_menu(hwnd, false);
@@ -108,7 +116,7 @@ pub fn place_floating_bar(hwnd: HWND) {
 pub fn place_floating_bar_with_menu(hwnd: HWND, menu_open: bool) {
     let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    let (w, h) = (760, if menu_open { 168 } else { 96 });
+    let (w, h) = (760, if menu_open { 184 } else { 96 });
     let x = (sw - w) / 2;
     let y = sh - h - 48; // 离底部 48px（避开任务栏）
     unsafe {

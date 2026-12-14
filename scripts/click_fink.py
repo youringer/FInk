@@ -21,11 +21,13 @@ def cb(h, l):
     p = wintypes.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(p))
     if p.value in pids and u.IsWindowVisible(h):
         r = wintypes.RECT(); u.GetWindowRect(h, ctypes.byref(r))
-        if r.right-r.left > 60 and r.bottom-r.top > 60: hwnds.append(h)
+        if r.right-r.left > 60 and r.bottom-r.top > 60: hwnds.append((h, r.right-r.left, r.bottom-r.top))
     return True
 u.EnumWindows(EP(cb), 0)
 if not hwnds: sys.exit('no fink window')
-h = hwnds[0]
+# 优先选工具栏小窗（宽 < 900 且高 < 200），否则用第一个
+toolbars = [w for w in hwnds if w[1] < 900 and w[2] < 200]
+h = (toolbars or hwnds)[0][0]
 x = int(sys.argv[1]); y = int(sys.argv[2])
 u.PostMessageW(h, 0x0201, 1, y << 16 | x)
 u.PostMessageW(h, 0x0202, 0, y << 16 | x)

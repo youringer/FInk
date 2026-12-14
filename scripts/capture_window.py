@@ -35,7 +35,7 @@ def find_fink_window():
             if (r.right-r.left) > 60 and (r.bottom-r.top) > 60: found.append((h, r.right-r.left, r.bottom-r.top))
         return True
     u.EnumWindows(EP(cb), 0)
-    return found[0] if found else (None, 0, 0)
+    return found
 
 def capture(hwnd, w, h, path, flags=2):
     hdc = u.GetDC(0); mem = g.CreateCompatibleDC(hdc); bmp = g.CreateCompatibleBitmap(hdc, w, h)
@@ -52,6 +52,11 @@ def capture(hwnd, w, h, path, flags=2):
     print(f'PrintWindow ok={ok} saved {path} {w}x{h}')
 
 if __name__ == '__main__':
-    hwnd, w, h = find_fink_window()
-    if not hwnd: sys.exit('no fink window')
-    capture(hwnd, w, h, sys.argv[1] if len(sys.argv)>1 else 'E:/FInk/tmp/window.png')
+    found = find_fink_window()
+    if not found: sys.exit('no fink window')
+    idx = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    if idx >= len(found): sys.exit(f'no window index {idx}, found {len(found)}')
+    hwnd, w, h = found[idx]
+    out = sys.argv[1] if len(sys.argv) > 1 else 'E:/FInk/tmp/window.png'
+    capture(hwnd, w, h, out)
+    print(f'window[{idx}] of {len(found)}')
