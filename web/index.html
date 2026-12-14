@@ -22,8 +22,8 @@
 
 <div class="wrap">
   <div class="hero">
-    <h1>让屏幕上的书写<em>行云流水</em></h1>
-    <p>开源免费 · 桌面批注 · 自由白板 · PPT 演示标注。自研 Rust + GPUI 绘图引擎，流畅手感与完整功能兼得。</p>
+    <h1>落笔于屏，<em>如写在纸</em></h1>
+    <p>开源免费的桌面批注与白板工具。自研 Rust 笔迹内核与 GPUI 界面，从采样到渲染都由自己定义。</p>
     <div class="buttons">
       <a class="btn primary" href="download.html">下载枫墨</a>
       <a class="btn" href="docs/index.html">阅读文档</a>
@@ -33,25 +33,28 @@
   </div>
 
   <section id="scenes">
-    <h2>从桌面到课堂，落笔即写</h2>
-    <p class="lead">无论是讲解文档、开会讨论、放映幻灯片还是板书推演，枫墨都能随时落笔、自由书写。</p>
+    <h2>一处落笔，三样场景</h2>
+    <p class="lead">文档、幻灯片、空白画布——同一套笔迹引擎，跟手如一的书写体验。</p>
     <div class="scene">
       <div class="art"><img src="assets/scene-annotate.svg" alt="屏幕批注界面示意"></div>
-      <div>
+      <div class="txt">
+        <p class="num">其一</p>
         <h3>屏幕批注</h3>
         <p>在屏幕任意位置书写，圈画重点。冻结画面后暂停背景，用荧光笔和激光笔讲解；取消冻结后墨迹留在原位，下层应用照常操作。</p>
       </div>
     </div>
     <div class="scene">
       <div class="art"><img src="assets/scene-ppt.svg" alt="PPT 放映标注界面示意"></div>
-      <div>
+      <div class="txt">
+        <p class="num">其二</p>
         <h3>PPT 放映标注</h3>
         <p>放映时自动进入联动模式，墨迹按页保存、翻回即恢复。支持 COM / ROT / Agent 三种联动架构，兼容 PowerPoint 与 WPS。</p>
       </div>
     </div>
     <div class="scene">
       <div class="art"><img src="assets/scene-whiteboard.svg" alt="无限白板界面示意"></div>
-      <div>
+      <div class="txt">
+        <p class="num">其三</p>
         <h3>无限白板</h3>
         <p>无限画布、多页板书、点阵与网格背景。几何工具、形状识别、多指缩放平移，让推演与作图顺手自然。</p>
       </div>
@@ -60,8 +63,8 @@
 </div>
 
 <div class="band"><div class="wrap"><section>
-  <h2>每一笔，都跟得上思路</h2>
-  <p class="lead">自研笔迹内核 + GPUI 渲染外壳，实时平滑、笔锋、墨迹预测与压感处理，把流畅掌握在自己手里。</p>
+  <h2>笔迹内核，自己写</h2>
+  <p class="lead">采样、去噪、平滑、笔锋、预测、识别、擦除——一条链路上每个环节都可以独立测试。</p>
   <div class="features">
     <li>实时平滑与手抖修正（Chaikin + Catmull-Rom）</li>
     <li>压感与速度笔锋，软笔提按自然</li>
@@ -78,13 +81,13 @@
 
 <div class="wrap">
   <section id="features">
-    <h2>为长期演进而设计</h2>
-    <p class="lead">枫墨完全自研，不依赖任何第三方闭源墨迹组件，每个功能都由自己定义与实现。</p>
-    <div class="grid">
-      <div class="card"><div class="idx">手感</div><h3>流畅与动效</h3><p>跟手的笔迹、可打断的回弹动画、克制的美观界面、超级置顶。</p></div>
-      <div class="card"><div class="idx">功能</div><h3>完整覆盖</h3><p>教学工具、插件生态、PPT 联动、时间胶囊、几何与形状识别。</p></div>
-      <div class="card"><div class="idx">自研内核</div><h3>Rust + GPUI</h3><p>自研绘图引擎，模块化架构，可单测、可回归，长期演进。</p></div>
-      <div class="card"><div class="idx">开放</div><h3>GPL-3.0</h3><p>开源免费，源代码公开，社区共建。</p></div>
+    <h2>四条底线</h2>
+    <p class="lead">不搬现成组件，不套别人的交互，不靠花哨配色，不牺牲书写手感。</p>
+    <div class="principles">
+      <div class="principle"><div class="idx">一 · 手感</div><h3>跟手优先</h3><p>实时平滑、笔锋与墨迹预测，把延迟压在低处，把笔感留给手。</p></div>
+      <div class="principle"><div class="idx">二 · 功能</div><h3>教学可用</h3><p>倒计时、点名、截图、回放、几何工具，按课堂真实需要排布。</p></div>
+      <div class="principle"><div class="idx">三 · 自研</div><h3>从采样写出</h3><p>笔迹内核、渲染桥接、输入层全部自写，模块化、可单测、可回归。</p></div>
+      <div class="principle"><div class="idx">四 · 开放</div><h3>源码公开</h3><p>GPL-3.0 开源，路线图与实现都在仓库里，看得见进度。</p></div>
     </div>
   </section>
 

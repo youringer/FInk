@@ -12,10 +12,10 @@ use std::cell::RefCell;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use winapi::shared::minwindef::{LPARAM, LRESULT, UINT, WPARAM};
-use winapi::shared::windef::HWND;
+use winapi::shared::windef::{HWND, POINT};
 use winapi::um::commctrl::{SetWindowSubclass, RemoveWindowSubclass, DefSubclassProc};
 use winapi::um::winuser::{
-    GetMessageTime, GetPointerInfo, GetPointerPenInfo,
+    GetMessageTime, GetPointerInfo, GetPointerPenInfo, ScreenToClient,
     WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED,
     POINTER_INFO, POINTER_PEN_INFO, POINTER_FLAG_INCONTACT,
     PT_TOUCH, PT_PEN,
@@ -67,22 +67,30 @@ unsafe extern "system" fn subclass_proc(
 ) -> LRESULT {
     match msg {
         WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
-            if let Some(event) = translate(msg, wparam) {
-                TX.with(|cell| {
-                    if let Some(tx) = cell.borrow().as_ref() {
-                        let _ = tx.send(event);
+            match translate(msg, wparam, hwnd) {
+                Some(event) => {
+                    let consumed = event.device != PointerDevice::Mouse;
+                    TX.with(|cell| {
+                        if let Some(tx) = cell.borrow().as_ref() {
+                            let _ = tx.send(event);
+                        }
+                    });
+                    if consumed {
+                        // 触摸/笔由本通道独占处理：必须吞掉，否则 GPUI 会把它
+                        // 二次解释成滚动，导致单指滑动触发缩放/旋转而非书写。
+                        return 0;
                     }
-                });
+                }
+                None => {}
             }
-            // 不拦截原生消息，交给 GPUI/DefWindowProc 继续处理
             DefSubclassProc(hwnd, msg, wparam, lparam)
         }
         _ => DefSubclassProc(hwnd, msg, wparam, lparam),
     }
 }
 
-/// 把 Win32 指针消息翻译成归一化事件
-unsafe fn translate(msg: UINT, wparam: WPARAM) -> Option<PointerEvent> {
+/// 把 Win32 指针消息翻译成归一化事件。坐标从屏幕转成窗口客户区（画布坐标基准）。
+unsafe fn translate(msg: UINT, wparam: WPARAM, hwnd: HWND) -> Option<PointerEvent> {
     let pointer_id = (wparam & 0xffff) as u32;
     let phase = match msg {
         WM_POINTERDOWN => PointerPhase::Down,
@@ -118,12 +126,17 @@ unsafe fn translate(msg: UINT, wparam: WPARAM) -> Option<PointerEvent> {
         }
     }
 
+    // ptPixelLocation 是屏幕坐标，必须转成客户区坐标才能当画布坐标用；
+    // 否则触摸落点整体偏移，看起来像"写不出来"。
+    let mut pt: POINT = info.ptPixelLocation;
+    ScreenToClient(hwnd, &mut pt);
+
     Some(PointerEvent {
         pointer_id,
         device,
         phase,
-        x: info.ptPixelLocation.x as f32,
-        y: info.ptPixelLocation.y as f32,
+        x: pt.x as f32,
+        y: pt.y as f32,
         pressure: pressure.clamp(0.0, 1.0),
         tilt_x,
         tilt_y,

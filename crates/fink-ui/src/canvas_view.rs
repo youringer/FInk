@@ -24,8 +24,7 @@ fn scroll_delta_xy(delta: &ScrollDelta) -> (f32, f32) {
 }
 
 use fink_ink::{
-    beautify::beautify, erase_by_point, erase_by_stroke, pressure::PenConfig,
-    recognition::{recognize, RecognitionConfig}, smooth_stroke,
+    erase_by_point, erase_by_stroke, pressure::PenConfig, smooth_stroke,
     stroke_model::ModelerConfig, EraseResult, SmoothConfig, Stroke, StrokeModeler,
     StrokePoint, StrokeStyle,
 };
@@ -836,18 +835,15 @@ impl CanvasView {
             }
             self.last_segments = s.len().saturating_sub(1);
             if s.len() >= 2 {
-                // 手写美化：识别为规整图形时替换点集
+                // 手写美化：只做轻度平滑去抖，保留手写笔迹形状，不替换成规整几何
+                // （规整化会丢失手写味道，观感生硬）
                 if self.auto_beautify && s.style == StrokeStyle::Pen {
                     let pts: Vec<(f32, f32)> = s.points.iter().map(|p| (p.x, p.y)).collect();
-                    let kind = recognize(&pts, &RecognitionConfig::default());
-                    if kind != fink_ink::recognition::ShapeKind::Unknown {
-                        let nice = beautify(&pts, kind, 48);
-                        if nice.len() >= 2 {
-                            s.points = nice.into_iter().enumerate()
-                                .map(|(i, (x, y))| StrokePoint::new(x, y, 1.0, i as f32 * 4.0, s.id + i as u64))
-                                .collect();
-                            s.style = StrokeStyle::Shape;
-                            self.status = "已美化手写图形".to_string();
+                    if pts.len() >= 3 {
+                        let smoothed = fink_ink::smooth_stroke(&s, SmoothConfig::high_quality());
+                        if smoothed.len() >= 2 {
+                            s.points = smoothed.iter().copied().collect();
+                            self.status = "已平滑笔迹".to_string();
                         }
                     }
                 }
