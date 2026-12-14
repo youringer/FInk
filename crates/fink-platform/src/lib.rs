@@ -12,6 +12,18 @@ pub mod gesture;
 pub mod screenshot;
 pub mod hotkey;
 pub mod camera;
+pub mod blocker;
+pub mod logging;
+pub mod single_instance;
+pub mod tray;
+
+/// 当前 UNIX 毫秒（供日志与时间戳用）
+pub fn now_ms_u64() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 pub use pointer::{PointerDevice, PointerEvent, PointerPhase};
 pub use gesture::{Gesture, GestureConfig, GestureRecognizer};
@@ -19,9 +31,20 @@ pub use win32_input::{channel, hotkey_channel, install, uninstall, HotkeyReceive
 pub use uia::{apply_topmost, diagnose, is_topmost, TopmostLevel, UiaStatus};
 pub use window_ctl::{
     is_click_through, register_hotkey, register_hotkey_addr, set_annotation_active, set_annotation_active_addr,
-    set_click_through, set_mode, set_mode_addr, set_opacity, set_topmost, unregister_hotkey,
+    set_click_through, set_mode, set_mode_addr, set_opacity, set_topmost, set_topmost_addr,
+    unregister_hotkey,
     WindowMode, MOD_ALT_KEY, MOD_CTRL, MOD_SHIFT_KEY,
 };
 pub use screenshot::{capture_screen, save_bmp, screenshot_path, CapturedImage};
 pub use hotkey::{Hotkey, HotkeyAction, HotkeyConfig, parse_hotkey};
 pub use camera::{ExhibitInput, crop, grab_frame};
+pub use blocker::{
+    default_rules, foreground_window, resolve_action, BlockAction, BlockRule, ForegroundWindow,
+    TopmostVote,
+};
+pub use logging::{
+    crash_log_path, current_log_path, install_panic_hook, log_dir, Level, LevelFilter, LogBuffer,
+    LogEntry,
+};
+pub use single_instance::{notify_already_running, SingleInstance};
+pub use tray::{TrayIcon, TRAY_ID, WM_TRAY};

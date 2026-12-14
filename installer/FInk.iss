@@ -4,7 +4,7 @@
 
 #define MyAppName "枫墨 FInk"
 #ifndef MyVersion
-  #define MyVersion "0.6.0"
+  #define MyVersion "0.7.0"
 #endif
 #define MyPublisher "youringer"
 #define MyAppId "{{8F3C1B7A-5D42-4E9A-B6C8-FInk0F2A}}"

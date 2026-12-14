@@ -93,6 +93,7 @@ pub fn render_settings(view: &CanvasView, cx: &mut Context<CanvasView>) -> impl 
         .child(toggle_row("背景网格", s.canvas.show_grid, "set-grid", view, cx, |v, cx| v.toggle_grid(cx)))
         .child(toggle_row("深色主题", s.canvas.dark_mode, "set-dark", view, cx, |v, cx| v.toggle_theme(cx)))
         .child(toggle_row("仅笔书写", s.canvas.pen_only, "set-penonly", view, cx, |v, cx| v.toggle_pen_only(cx)))
+        .child(toggle_row("端点吸附", s.canvas.snap_enabled, "set-snap", view, cx, |v, cx| v.toggle_snap(cx)))
         .child(div().text_size(px(12.)).text_color(Theme::accent(dark)).mt(px(12.)).mb(px(4.)).child("自动化"))
         .child(toggle_row("自动保存", s.automation.auto_save, "set-autosave", view, cx, |v, cx| v.toggle_autosave(cx)))
         .child(info_row("保存间隔", format!("{} 秒", s.automation.auto_save_interval_sec), dark))

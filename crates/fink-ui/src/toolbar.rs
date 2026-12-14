@@ -31,7 +31,28 @@ fn button(
 pub fn render_toolbar(
     view: &CanvasView,
     cx: &mut Context<CanvasView>,
-) -> impl Element {
+) -> gpui::AnyElement {
+    // 收起态：只留一条细栏与"展开栏"按钮，不渲染完整按钮组（真正的收起）
+    if view.toolbar_collapsed {
+        return div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(4.))
+            .bg(Theme::toolbar_bg(view.dark_mode))
+            .border_1()
+            .border_color(Theme::toolbar_border(view.dark_mode))
+            .rounded(px(10.))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(Theme::muted(view.dark_mode))
+                    .child("工具栏已收起"),
+            )
+            .child(button("collapse", "展开栏", view, cx, |v, cx| v.toggle_toolbar(cx)))
+            .into_any_element();
+    }
     let tools = [
         (Tool::Pen, "硬笔"),
         (Tool::Brush, "软笔"),
@@ -48,13 +69,14 @@ pub fn render_toolbar(
         (Tool::Eraser, "橡皮"),
     ];
 
-    // 动效：EaseOutBack 位移 + 正弦透明度，共用 0→1 时间轴
+    // 动效：正弦透明度驱动淡入淡出（共用 0→1 时间轴）。
+    // 注意：不能用 .h() 固定高度——工具栏是 flex_wrap 多行布局，
+    // 固定 44px 会裁掉第二行按钮（真实 bug，已修）。收起态直接换成小条。
     let eased = view.toolbar_eased();
-    let anim_h = ((44.0 * eased.value.max(0.0)).clamp(0.0, 52.0)) as f32;
     let bg = Theme::toolbar_bg(view.dark_mode);
     let faded = gpui::Rgba {
         r: bg.r, g: bg.g, b: bg.b,
-        a: bg.a * (eased.opacity.max(0.15) as f32),
+        a: bg.a * (eased.opacity.max(0.25) as f32),
     };
     let mut bar = div()
         .flex()
@@ -63,7 +85,6 @@ pub fn render_toolbar(
         .gap(px(6.))
         .px(px(12.))
         .py(px(8.))
-        .h(px(anim_h))
         .bg(faded)
         .border_1()
         .border_color(Theme::toolbar_border(view.dark_mode))
@@ -136,7 +157,8 @@ pub fn render_toolbar(
         .child(button("reset-view", "复位", view, cx, |v, cx| v.reset_view(cx)))
         .child(button("grid", if view.show_grid { "网格" } else { "无网" }, view, cx, |v, cx| v.toggle_grid(cx)))
         .child(button("pen-only", if view.gestures.config().pen_only { "仅笔" } else { "全输入" }, view, cx, |v, cx| v.toggle_pen_only(cx)))
-        .child(button("beautify", if view.auto_beautify { "美化开" } else { "美化关" }, view, cx, |v, cx| v.toggle_beautify(cx)));
+        .child(button("beautify", if view.auto_beautify { "美化开" } else { "美化关" }, view, cx, |v, cx| v.toggle_beautify(cx)))
+        .child(button("snap", if view.snap_enabled { "吸附开" } else { "吸附关" }, view, cx, |v, cx| v.toggle_snap(cx)));
 
     // 存盘 / 回放
     bar = bar
@@ -152,7 +174,8 @@ pub fn render_toolbar(
     let ann_label = if view.annotating { "完成批注" } else { "开始批注" };
     bar = bar
         .child(button("window-mode", mode_label, view, cx, |v, cx| v.toggle_window_mode(cx)))
-        .child(button("annotation", ann_label, view, cx, |v, cx| v.toggle_annotation(cx)));
+        .child(button("annotation", ann_label, view, cx, |v, cx| v.toggle_annotation(cx)))
+        .child(button("blocker", if view.blocker_enabled { "拦截开" } else { "拦截关" }, view, cx, |v, cx| v.toggle_blocker(cx)));
 
     // 工具栏展开/收起（动效）
     let collapse_label = if view.toolbar_collapsed { "展开栏" } else { "收起栏" };
@@ -167,4 +190,5 @@ pub fn render_toolbar(
         .child(button("composite", "组合识别", view, cx, |v, cx| v.recognize_composite(cx)))
         .child(button("save-settings", "存设置", view, cx, |v, cx| v.save_settings(cx)))
         .child(button("load-settings", "读设置", view, cx, |v, cx| v.load_settings(cx)))
+        .into_any_element()
 }

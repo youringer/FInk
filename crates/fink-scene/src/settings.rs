@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// 书写相关设置
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PenSettings {
     pub width: f32,
     pub color: u32,
@@ -27,12 +28,14 @@ impl Default for PenSettings {
 
 /// 画布与视图设置
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CanvasSettings {
     pub show_grid: bool,
     pub grid_size: f32,
     pub dark_mode: bool,
     pub pen_only: bool,
     pub palm_reject: bool,
+    pub snap_enabled: bool,
 }
 
 impl Default for CanvasSettings {
@@ -43,12 +46,14 @@ impl Default for CanvasSettings {
             dark_mode: false,
             pen_only: false,
             palm_reject: true,
+            snap_enabled: true,
         }
     }
 }
 
 /// 自动化设置
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AutomationSettings {
     pub auto_save: bool,
     pub auto_save_interval_sec: u32,

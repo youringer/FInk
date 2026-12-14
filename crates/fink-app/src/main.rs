@@ -14,6 +14,16 @@ use fink_platform as platform;
 use fink_ui::CanvasView;
 
 fn main() -> Result<()> {
+    // 崩溃时写 E:/FInk/logs/crash.log，不占用 C 盘
+    platform::install_panic_hook();
+    // 单实例防护：二次启动提示并退出
+    let _guard = match platform::SingleInstance::acquire("main") {
+        Ok(g) => g,
+        Err(_) => {
+            platform::notify_already_running();
+            return Ok(());
+        }
+    };
     run_gui()
 }
 

@@ -188,6 +188,20 @@ pub struct CanvasView {
     pub toolbar_anim: crate::animation::Timeline,
     /// 工具栏是否处于收起态
     pub toolbar_collapsed: bool,
+    /// 端点吸附开关
+    pub snap_enabled: bool,
+    /// 悬浮窗拦截规则
+    pub block_rules: Vec<fink_platform::BlockRule>,
+    /// 置顶投票
+    pub topmost_vote: fink_platform::TopmostVote,
+    /// 拦截功能开关
+    pub blocker_enabled: bool,
+    /// 上次前台窗口标题（避免重复处理）
+    last_foreground_title: String,
+    /// 上次拦截检测时刻
+    last_blocker_check: f64,
+    /// 系统托盘图标（持有到窗口关闭）
+    tray: Option<fink_platform::TrayIcon>,
 }
 
 impl CanvasView {
@@ -232,6 +246,13 @@ impl CanvasView {
                 crate::animation::BASE_DURATION_MS,
             ),
             toolbar_collapsed: false,
+            snap_enabled: true,
+            block_rules: fink_platform::default_rules(),
+            topmost_vote: fink_platform::TopmostVote::default(),
+            blocker_enabled: false,
+            last_foreground_title: String::new(),
+            last_blocker_check: 0.0,
+            tray: None,
         };
         // 启动时恢复：静默加载上次设置与文档（AppSettings.restore_on_start）
         if let Ok(s) = AppSettings::load(&AppSettings::config_path()) {
@@ -255,6 +276,7 @@ impl CanvasView {
         self.auto_beautify = s.pen.auto_beautify;
         self.dark_mode = s.canvas.dark_mode;
         self.show_grid = s.canvas.show_grid;
+        self.snap_enabled = s.canvas.snap_enabled;
         let cfg = *self.gestures.config();
         self.gestures = fink_platform::GestureRecognizer::new(
             fink_platform::GestureConfig { pen_only: s.canvas.pen_only, ..cfg }
@@ -469,6 +491,36 @@ impl CanvasView {
 
     /// 处理来自 Win32 的触摸/笔指针事件。由主程序在轮询中调用。
     pub fn poll_pointer(&mut self, cx: &mut Context<Self>) {
+        // 悬浮窗拦截：每 500ms 检测前台窗口，命中规则则投票置顶+解除穿透
+        if self.blocker_enabled && self.hwnd != 0 {
+            let now = Self::now_ms();
+            if now - self.last_blocker_check > 500.0 {
+                self.last_blocker_check = now;
+                if let Ok(fg) = fink_platform::foreground_window() {
+                    if fg.title != self.last_foreground_title {
+                        self.last_foreground_title = fg.title.clone();
+                        let action = fink_platform::resolve_action(
+                            &self.block_rules, &fg.title, &fg.class,
+                        );
+                        let on_top = matches!(action, Some(fink_platform::BlockAction::AnnotateOnTop));
+                        self.topmost_vote.set("blocker", on_top);
+                        let should = self.topmost_vote.should_be_topmost();
+                        fink_platform::set_topmost_addr(self.hwnd, should);
+                        if should && self.window_mode == fink_platform::WindowMode::Overlay {
+                            // 命中规则时自动进入批注（解除穿透）
+                            self.annotating = true;
+                            fink_platform::set_annotation_active_addr(self.hwnd, true);
+                        }
+                        self.status = if on_top {
+                            format!("拦截：浮于「{}」之上", fg.title.chars().take(16).collect::<String>())
+                        } else {
+                            "拦截：穿透中".to_string()
+                        };
+                        cx.notify();
+                    }
+                }
+            }
+        }
         // 工具栏动效推进（运行中每帧通知 GPUI 重绘）
         if self.toolbar_anim.is_running() {
             let now = Self::now_ms();
@@ -595,6 +647,13 @@ impl CanvasView {
     /// 设置窗口句柄（main 在拿到 HWND 后调用）
     pub fn set_hwnd(&mut self, hwnd: usize) {
         self.hwnd = hwnd;
+        if hwnd != 0 {
+            let hwnd_ptr = hwnd as *mut core::ffi::c_void;
+            match fink_platform::TrayIcon::add(hwnd_ptr as _, "枫墨 FInk - 屏幕批注") {
+                Ok(t) => self.tray = Some(t),
+                Err(e) => tracing::warn!("托盘图标创建失败: {}", e),
+            }
+        }
     }
 
     /// 切换批注模式：覆盖层在"穿透（不挡下层）"与"接收笔迹"之间切换。
@@ -760,6 +819,27 @@ impl CanvasView {
         cx.notify();
     }
 
+    /// 切换悬浮窗拦截（检测前台 PPT/白板自动浮上去批注）
+    pub fn toggle_blocker(&mut self, cx: &mut Context<Self>) {
+        self.blocker_enabled = !self.blocker_enabled;
+        if !self.blocker_enabled {
+            self.topmost_vote.clear("blocker");
+            if self.hwnd != 0 {
+                fink_platform::set_topmost_addr(self.hwnd, false);
+            }
+        }
+        self.status = if self.blocker_enabled { "悬浮窗拦截：开" } else { "悬浮窗拦截：关" }.to_string();
+        cx.notify();
+    }
+
+    /// 切换端点吸附
+    pub fn toggle_snap(&mut self, cx: &mut Context<Self>) {
+        self.snap_enabled = !self.snap_enabled;
+        self.settings.canvas.snap_enabled = self.snap_enabled;
+        self.status = if self.snap_enabled { "端点吸附：开" } else { "端点吸附：关" }.to_string();
+        cx.notify();
+    }
+
     /// 组合图形识别：对当前页所有笔迹尝试识别同心圆/相切圆/球截面
     pub fn recognize_composite(&mut self, cx: &mut Context<Self>) {
         let strokes = self.doc.current_strokes();
@@ -814,6 +894,7 @@ impl CanvasView {
         self.settings.canvas.dark_mode = self.dark_mode;
         self.settings.canvas.show_grid = self.show_grid;
         self.settings.canvas.pen_only = self.gestures.config().pen_only;
+        self.settings.canvas.snap_enabled = self.snap_enabled;
     }
 
     pub fn toggle_pressure(&mut self, cx: &mut Context<Self>) {
@@ -888,7 +969,19 @@ impl CanvasView {
             return;
         }
         self.invalidate_redo();
-        let (x, y) = self.view.screen_to_world(sx, sy);
+        let (mut x, mut y) = self.view.screen_to_world(sx, sy);
+        // 端点吸附：落笔靠近已有笔画端点时自动对齐（可用设置开关）
+        if self.snap_enabled && !self.tool.is_shape() {
+            let groups: Vec<Vec<(f32, f32)>> = self.doc.current_strokes().iter()
+                .map(|s| s.points.iter().map(|p| (p.x, p.y)).collect())
+                .collect();
+            let cfg = fink_ink::SnapConfig {
+                radius: 14.0 / self.view.zoom.max(0.1), // 屏幕 14px 对应的世界距离
+                include_vertices: false,
+            };
+            let r = fink_ink::snap_point(x, y, &groups, &cfg);
+            if r.snapped { x = r.x; y = r.y; }
+        }
         if self.tool.is_shape() {
             self.shape_anchor = Some((x, y));
             self.last_shape_end = Some((x, y));

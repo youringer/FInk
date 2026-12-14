@@ -64,6 +64,11 @@ pub fn register_hotkey_addr(hwnd_addr: usize, id: i32, mods: u32, vk: u32) -> bo
     register_hotkey(hwnd_addr as HWND, id, mods, vk)
 }
 
+/// 置顶控制（hwnd 地址版）
+pub fn set_topmost_addr(hwnd_addr: usize, topmost: bool) {
+    if hwnd_addr != 0 { set_topmost(hwnd_addr as HWND, topmost); }
+}
+
 /// 修饰键常量（LPARAM/isize 风格），供 register_hotkey 使用
 pub const MOD_CTRL: u32 = MOD_CONTROL as u32;
 pub const MOD_ALT_KEY: u32 = MOD_ALT as u32;
