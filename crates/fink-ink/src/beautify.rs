@@ -96,7 +96,9 @@ pub fn beautify(points: &[(f32, f32)], kind: ShapeKind, subdivisions: usize) -> 
             }
             out
         }
-        ShapeKind::Unknown => points.to_vec(),
+        // 组合图形（同心圆/相切圆/球截面）由多笔识别处理，单笔美化保持原样
+        ShapeKind::ConcentricCircles | ShapeKind::TangentCircles | ShapeKind::SphereSection
+        | ShapeKind::Unknown => points.to_vec(),
     }
 }
 

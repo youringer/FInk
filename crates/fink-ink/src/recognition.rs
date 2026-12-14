@@ -10,6 +10,12 @@ pub enum ShapeKind {
     Triangle,
     Circle,
     Ellipse,
+    /// 同心圆（多笔组合识别）
+    ConcentricCircles,
+    /// 相切圆（多笔组合识别）
+    TangentCircles,
+    /// 球截面：一个圆 + 一条穿过它的弧/线（多笔组合识别）
+    SphereSection,
     Unknown,
 }
 
@@ -162,6 +168,61 @@ fn polygon_area(pts: &[(f32, f32)]) -> f32 {
     area * 0.5
 }
 
+/// 多笔迹组合识别：同心圆、相切圆、球截面（对应报告里 ICC-CE 的高级图形）
+/// strokes 为若干笔的点集，返回组合图形类型（无法判定则 Unknown）。
+pub fn recognize_multi(strokes: &[Vec<(f32, f32)>], config: &RecognitionConfig) -> ShapeKind {
+    if strokes.len() < 2 {
+        return ShapeKind::Unknown;
+    }
+    let mut info = Vec::new();
+    for s in strokes {
+        if s.len() < 2 {
+            continue;
+        }
+        let single = recognize(s, config);
+        let (min_x, min_y, max_x, max_y) = bounds(s);
+        let cx = (min_x + max_x) * 0.5;
+        let cy = (min_y + max_y) * 0.5;
+        let r = ((max_x - min_x) + (max_y - min_y)) * 0.25;
+        info.push((single, cx, cy, r));
+    }
+    if info.len() < 2 {
+        return ShapeKind::Unknown;
+    }
+
+    // 找两笔圆/椭圆
+    let circles: Vec<_> = info.iter()
+        .filter(|(k, _, _, _)| matches!(k, ShapeKind::Circle | ShapeKind::Ellipse))
+        .collect();
+    if circles.len() >= 2 {
+        let a = circles[0];
+        let b = circles[1];
+        let dist = ((a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)).sqrt();
+        let rsum = a.3 + b.3;
+        let ratio = if dist > 1e-6 { dist / rsum } else { 0.0 };
+        // 同心：中心几乎重合，半径不同
+        if dist < a.3.max(b.3) * 0.2 && (a.3 - b.3).abs() > a.3.max(b.3) * 0.15 {
+            return ShapeKind::ConcentricCircles;
+        }
+        // 相切：中心距 ≈ 半径和
+        if (ratio - 1.0).abs() < 0.15 {
+            return ShapeKind::TangentCircles;
+        }
+    }
+
+    // 球截面：一笔圆/椭圆 + 一笔穿过它的直线/弧
+    if let Some(c) = circles.first() {
+        let has_cross = info.iter().any(|(k, x, y, _)| {
+            matches!(k, ShapeKind::Line)
+                && ((x - c.1).powi(2) + (y - c.2).powi(2)).sqrt() < c.3 * 0.6
+        });
+        if has_cross {
+            return ShapeKind::SphereSection;
+        }
+    }
+    ShapeKind::Unknown
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,14 +242,40 @@ mod tests {
         assert!(matches!(result, ShapeKind::Triangle | ShapeKind::Line | ShapeKind::Unknown));
     }
 
+    fn circle(cx: f32, cy: f32, r: f32) -> Vec<(f32, f32)> {
+        (0..=36).map(|i| {
+            let a = (i as f32) * std::f32::consts::PI / 18.0;
+            (cx + r * a.cos(), cy + r * a.sin())
+        }).collect()
+    }
+
     #[test]
     fn recognizes_circle() {
-        let mut pts = Vec::new();
-        for i in 0..=36 {
-            let a = (i as f32) * std::f32::consts::PI / 18.0;
-            pts.push((50.0 + 40.0 * a.cos(), 50.0 + 40.0 * a.sin()));
-        }
+        let pts = circle(50.0, 50.0, 40.0);
         let result = recognize(&pts, &RecognitionConfig::default());
         assert!(matches!(result, ShapeKind::Circle | ShapeKind::Ellipse));
+    }
+
+    #[test]
+    fn recognizes_concentric_circles() {
+        let cfg = RecognitionConfig::default();
+        let strokes = vec![circle(50.0, 50.0, 20.0), circle(50.0, 50.0, 40.0)];
+        assert_eq!(recognize_multi(&strokes, &cfg), ShapeKind::ConcentricCircles);
+    }
+
+    #[test]
+    fn recognizes_tangent_circles() {
+        let cfg = RecognitionConfig::default();
+        // 半径 20 与 20，中心相距 40 → 外切
+        let strokes = vec![circle(30.0, 50.0, 20.0), circle(70.0, 50.0, 20.0)];
+        assert_eq!(recognize_multi(&strokes, &cfg), ShapeKind::TangentCircles);
+    }
+
+    #[test]
+    fn recognizes_sphere_section() {
+        let cfg = RecognitionConfig::default();
+        let line = vec![(10.0, 50.0), (30.0, 50.2), (50.0, 49.8), (70.0, 50.0), (90.0, 50.1)];
+        let strokes = vec![circle(50.0, 50.0, 35.0), line];
+        assert_eq!(recognize_multi(&strokes, &cfg), ShapeKind::SphereSection);
     }
 }

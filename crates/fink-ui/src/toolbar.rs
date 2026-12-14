@@ -48,6 +48,14 @@ pub fn render_toolbar(
         (Tool::Eraser, "橡皮"),
     ];
 
+    // 动效：EaseOutBack 位移 + 正弦透明度，共用 0→1 时间轴
+    let eased = view.toolbar_eased();
+    let anim_h = ((44.0 * eased.value.max(0.0)).clamp(0.0, 52.0)) as f32;
+    let bg = Theme::toolbar_bg(view.dark_mode);
+    let faded = gpui::Rgba {
+        r: bg.r, g: bg.g, b: bg.b,
+        a: bg.a * (eased.opacity.max(0.15) as f32),
+    };
     let mut bar = div()
         .flex()
         .flex_wrap()
@@ -55,7 +63,8 @@ pub fn render_toolbar(
         .gap(px(6.))
         .px(px(12.))
         .py(px(8.))
-        .bg(Theme::toolbar_bg(view.dark_mode))
+        .h(px(anim_h))
+        .bg(faded)
         .border_1()
         .border_color(Theme::toolbar_border(view.dark_mode))
         .rounded(px(10.));
@@ -145,12 +154,17 @@ pub fn render_toolbar(
         .child(button("window-mode", mode_label, view, cx, |v, cx| v.toggle_window_mode(cx)))
         .child(button("annotation", ann_label, view, cx, |v, cx| v.toggle_annotation(cx)));
 
+    // 工具栏展开/收起（动效）
+    let collapse_label = if view.toolbar_collapsed { "展开栏" } else { "收起栏" };
+    bar = bar.child(button("collapse", collapse_label, view, cx, |v, cx| v.toggle_toolbar(cx)));
+
     // 教学工具
     bar.child(button("countdown", "计时60", view, cx, |v, cx| v.start_countdown(cx)))
         .child(button("countdown-stop", "停表", view, cx, |v, cx| v.stop_countdown(cx)))
         .child(button("pick", "点名", view, cx, |v, cx| v.pick_name(cx)))
         .child(button("screenshot", "截图", view, cx, |v, cx| v.take_screenshot(cx)))
         .child(button("gif", "导出GIF", view, cx, |v, cx| v.export_gif(cx)))
+        .child(button("composite", "组合识别", view, cx, |v, cx| v.recognize_composite(cx)))
         .child(button("save-settings", "存设置", view, cx, |v, cx| v.save_settings(cx)))
         .child(button("load-settings", "读设置", view, cx, |v, cx| v.load_settings(cx)))
 }

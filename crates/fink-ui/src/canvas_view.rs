@@ -184,6 +184,10 @@ pub struct CanvasView {
     update_rx: Option<std::sync::mpsc::Receiver<String>>,
     /// 更新状态文案
     pub update_status: String,
+    /// 工具栏展开/收起动效（共用时间轴，可打断倒放）
+    pub toolbar_anim: crate::animation::Timeline,
+    /// 工具栏是否处于收起态
+    pub toolbar_collapsed: bool,
 }
 
 impl CanvasView {
@@ -224,6 +228,10 @@ impl CanvasView {
             settings: AppSettings::default(),
             update_rx: None,
             update_status: "未检查更新".to_string(),
+            toolbar_anim: crate::animation::Timeline::started_open(
+                crate::animation::BASE_DURATION_MS,
+            ),
+            toolbar_collapsed: false,
         };
         // 启动时恢复：静默加载上次设置与文档（AppSettings.restore_on_start）
         if let Ok(s) = AppSettings::load(&AppSettings::config_path()) {
@@ -461,6 +469,12 @@ impl CanvasView {
 
     /// 处理来自 Win32 的触摸/笔指针事件。由主程序在轮询中调用。
     pub fn poll_pointer(&mut self, cx: &mut Context<Self>) {
+        // 工具栏动效推进（运行中每帧通知 GPUI 重绘）
+        if self.toolbar_anim.is_running() {
+            let now = Self::now_ms();
+            let _ = self.toolbar_anim.advance(now);
+            cx.notify();
+        }
         // 更新检查结果回传
         if let Some(rx) = &self.update_rx {
             if let Ok(msg) = rx.try_recv() {
@@ -744,6 +758,45 @@ impl CanvasView {
             let _ = tx.send(result);
         });
         cx.notify();
+    }
+
+    /// 组合图形识别：对当前页所有笔迹尝试识别同心圆/相切圆/球截面
+    pub fn recognize_composite(&mut self, cx: &mut Context<Self>) {
+        let strokes = self.doc.current_strokes();
+        if strokes.len() < 2 {
+            self.status = "至少需要两笔才能识别组合图形".to_string();
+            cx.notify();
+            return;
+        }
+        let groups: Vec<Vec<(f32, f32)>> = strokes.iter()
+            .map(|s| s.points.iter().map(|p| (p.x, p.y)).collect())
+            .collect();
+        let cfg = fink_ink::recognition::RecognitionConfig::default();
+        let kind = fink_ink::recognition::recognize_multi(&groups, &cfg);
+        self.status = match kind {
+            fink_ink::recognition::ShapeKind::ConcentricCircles => "识别：同心圆".to_string(),
+            fink_ink::recognition::ShapeKind::TangentCircles => "识别：相切圆".to_string(),
+            fink_ink::recognition::ShapeKind::SphereSection => "识别：球截面".to_string(),
+            _ => "未识别为组合图形".to_string(),
+        };
+        cx.notify();
+    }
+
+    /// 展开/收起浮动工具栏（动效可打断倒放）
+    pub fn toggle_toolbar(&mut self, cx: &mut Context<Self>) {
+        let now = Self::now_ms();
+        self.toolbar_collapsed = !self.toolbar_collapsed;
+        if self.toolbar_collapsed {
+            self.toolbar_anim.collapse(now);
+        } else {
+            self.toolbar_anim.expand(now);
+        }
+        cx.notify();
+    }
+
+    /// 当前工具栏动效值（供 render 取 transform/opacity）
+    pub fn toolbar_eased(&self) -> crate::animation::Eased {
+        self.toolbar_anim.current()
     }
 
     /// 打开/关闭设置面板

@@ -5,5 +5,6 @@ pub mod theme;
 pub mod canvas_view;
 pub mod toolbar;
 pub mod settings_view;
+pub mod animation;
 
 pub use canvas_view::{CanvasView, Tool};
