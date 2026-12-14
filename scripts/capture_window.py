@@ -32,7 +32,7 @@ def find_fink_window():
         p = wintypes.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(p))
         if p.value in pids and u.IsWindowVisible(h):
             r = wintypes.RECT(); u.GetWindowRect(h, ctypes.byref(r))
-            if (r.right-r.left) > 100 and (r.bottom-r.top) > 100: found.append((h, r.right-r.left, r.bottom-r.top))
+            if (r.right-r.left) > 60 and (r.bottom-r.top) > 60: found.append((h, r.right-r.left, r.bottom-r.top))
         return True
     u.EnumWindows(EP(cb), 0)
     return found[0] if found else (None, 0, 0)

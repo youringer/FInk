@@ -31,7 +31,8 @@ pub use win32_input::{channel, hotkey_channel, install, uninstall, HotkeyReceive
 pub use uia::{apply_topmost, diagnose, is_topmost, TopmostLevel, UiaStatus};
 pub use window_ctl::{
     is_click_through, register_hotkey, register_hotkey_addr, set_annotation_active, set_annotation_active_addr,
-    set_click_through, set_mode, set_mode_addr, set_opacity, set_topmost, set_topmost_addr,
+    place_floating_bar, place_floating_bar_with_menu, set_click_through, set_mode, set_mode_addr,
+    set_opacity, set_topmost, set_topmost_addr,
     unregister_hotkey,
     WindowMode, MOD_ALT_KEY, MOD_CTRL, MOD_SHIFT_KEY,
 };

@@ -18,9 +18,11 @@ use winapi::um::winuser::{
 /// 窗口形态：悬浮批注覆盖层 / 普通白板窗口
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowMode {
+    /// 启动默认：底部居中的悬浮工具条（小窗、置顶、可点、可拖动）
+    FloatingBar,
     /// 全屏透明置顶层，铺在任意程序之上书写
     Overlay,
-    /// 普通独立窗口（白板）
+    /// 普通/白板窗口（内嵌视频展台）
     Board,
 }
 
@@ -97,6 +99,23 @@ fn fill_primary_screen(hwnd: HWND) {
 }
 
 /// 恢复为居中普通窗口尺寸
+/// 把悬浮主栏放到屏幕底部居中。菜单展开时加高窗口，主栏仍贴底。
+pub fn place_floating_bar(hwnd: HWND) {
+    place_floating_bar_with_menu(hwnd, false);
+}
+
+/// menu_open 时窗口加高 64px，让上方二级菜单不被裁切
+pub fn place_floating_bar_with_menu(hwnd: HWND, menu_open: bool) {
+    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    let (w, h) = (760, if menu_open { 168 } else { 96 });
+    let x = (sw - w) / 2;
+    let y = sh - h - 48; // 离底部 48px（避开任务栏）
+    unsafe {
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+    }
+}
+
 fn restore_window_size(hwnd: HWND) {
     let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
@@ -121,6 +140,17 @@ pub fn set_opacity(hwnd: HWND, alpha: u8) {
 /// Board：普通窗口，用于白板独立书写。
 pub fn set_mode(hwnd: HWND, mode: WindowMode) {
     match mode {
+        WindowMode::FloatingBar => {
+            // 悬浮主栏：小窗、置顶、无边框、不穿透（按钮可点）
+            set_click_through(hwnd, false);
+            set_topmost(hwnd, true);
+            set_borderless(hwnd, true);
+            unsafe {
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as i32);
+            }
+            place_floating_bar(hwnd);
+        }
         WindowMode::Overlay => {
             set_topmost(hwnd, true);
             set_borderless(hwnd, true);

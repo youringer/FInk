@@ -105,6 +105,17 @@ pub enum EraseMode {
     Stroke,
 }
 
+/// 悬浮主栏的二级菜单类型
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubMenu {
+    /// 几何工具子菜单
+    Shapes,
+    /// 调色盘子菜单
+    Colors,
+    /// 更多工具（页面/视图/场景/教学）
+    More,
+}
+
 /// 回放播放状态
 struct PlaybackState {
     frames: Vec<Vec<Stroke>>,
@@ -198,6 +209,12 @@ pub struct CanvasView {
     pub blocker_enabled: bool,
     /// 上次前台窗口标题（避免重复处理）
     last_foreground_title: String,
+    /// 悬浮主栏当前展开的二级菜单
+    pub submenu: Option<SubMenu>,
+    /// 白板内嵌视频展台是否显示
+    pub exhibit_open: bool,
+    /// 视频展台定格
+    pub exhibit_frozen: bool,
     /// 上次拦截检测时刻
     last_blocker_check: f64,
     /// 系统托盘图标（持有到窗口关闭）
@@ -236,7 +253,7 @@ impl CanvasView {
             auto_beautify: false,
             status: "就绪".to_string(),
             hwnd: 0,
-            window_mode: fink_platform::WindowMode::Board,
+            window_mode: fink_platform::WindowMode::FloatingBar,
             annotating: false,
             show_settings: false,
             settings: AppSettings::default(),
@@ -251,6 +268,9 @@ impl CanvasView {
             topmost_vote: fink_platform::TopmostVote::default(),
             blocker_enabled: false,
             last_foreground_title: String::new(),
+            submenu: None,
+            exhibit_open: false,
+            exhibit_frozen: false,
             last_blocker_check: 0.0,
             tray: None,
         };
@@ -285,6 +305,10 @@ impl CanvasView {
 
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
         self.tool = tool;
+        // 点笔/几何工具直接进入批注层（悬浮栏形态下）
+        if self.window_mode == fink_platform::WindowMode::FloatingBar {
+            self.switch_mode(fink_platform::WindowMode::Overlay, cx);
+        }
         cx.notify();
     }
 
@@ -666,21 +690,38 @@ impl CanvasView {
     }
 
     /// 切换窗口形态：悬浮覆盖层 ↔ 白板窗口
+    /// 热键用的三态循环：悬浮栏 → 批注层 → 白板 → 悬浮栏
     pub fn toggle_window_mode(&mut self, cx: &mut Context<Self>) {
-        if self.hwnd == 0 { return; }
-        self.window_mode = match self.window_mode {
-            fink_platform::WindowMode::Overlay => fink_platform::WindowMode::Board,
-            fink_platform::WindowMode::Board => fink_platform::WindowMode::Overlay,
+        use fink_platform::WindowMode::*;
+        let next = match self.window_mode {
+            FloatingBar => Overlay,
+            Overlay => Board,
+            Board => FloatingBar,
         };
-        fink_platform::set_mode_addr(self.hwnd, self.window_mode);
-        // 一键进入可写状态：切到悬浮层就解除穿透，不用再点"开始批注"或按热键
-        self.annotating = self.window_mode == fink_platform::WindowMode::Overlay;
+        self.switch_mode(next, cx);
+    }
+
+    /// 切换到指定形态（统一处理置顶/穿透/尺寸/状态）
+    pub fn switch_mode(&mut self, mode: fink_platform::WindowMode, cx: &mut Context<Self>) {
+        use fink_platform::WindowMode::*;
+        if self.hwnd == 0 { return; }
+        self.window_mode = mode;
+        fink_platform::set_mode_addr(self.hwnd, mode);
+        self.annotating = mode == Overlay;
         fink_platform::set_annotation_active_addr(self.hwnd, self.annotating);
-        self.status = match self.window_mode {
-            fink_platform::WindowMode::Overlay => "悬浮批注中 · 点「完成」回到穿透".to_string(),
-            fink_platform::WindowMode::Board => "白板窗口".to_string(),
+        self.status = match mode {
+            FloatingBar => "悬浮主栏 · 点笔开始批注".to_string(),
+            Overlay => "批注中 · 工具栏可点".to_string(),
+            Board => "白板 · 内嵌视频展台".to_string(),
         };
         cx.notify();
+    }
+
+    /// 点笔/工具时自动进入批注层（一键书写）
+    pub fn ensure_annotating(&mut self, cx: &mut Context<Self>) {
+        if self.window_mode != fink_platform::WindowMode::Overlay {
+            self.switch_mode(fink_platform::WindowMode::Overlay, cx);
+        }
     }
 
     /// 切换"仅笔书写"：屏蔽触摸与鼠标，只接受手写笔
@@ -819,6 +860,39 @@ impl CanvasView {
             let _ = tx.send(result);
         });
         cx.notify();
+    }
+
+    /// 切换白板内嵌视频展台
+    pub fn toggle_exhibit(&mut self, cx: &mut Context<Self>) {
+        self.exhibit_open = !self.exhibit_open;
+        self.status = if self.exhibit_open { "视频展台已打开" } else { "视频展台已关闭" }.to_string();
+        cx.notify();
+    }
+
+    /// 视频展台定格/继续
+    pub fn toggle_exhibit_freeze(&mut self, cx: &mut Context<Self>) {
+        self.exhibit_frozen = !self.exhibit_frozen;
+        cx.notify();
+    }
+
+    /// 切换二级菜单（再点同一个则收起）
+    pub fn toggle_submenu(&mut self, which: SubMenu, cx: &mut Context<Self>) {
+        self.submenu = if self.submenu == Some(which) { None } else { Some(which) };
+        if self.hwnd != 0 && self.window_mode == fink_platform::WindowMode::FloatingBar {
+            fink_platform::place_floating_bar_with_menu(self.hwnd as _, self.submenu.is_some());
+        }
+        cx.notify();
+    }
+
+    /// 关闭二级菜单
+    pub fn close_submenu(&mut self, cx: &mut Context<Self>) {
+        if self.submenu.is_some() {
+            self.submenu = None;
+            if self.hwnd != 0 && self.window_mode == fink_platform::WindowMode::FloatingBar {
+                fink_platform::place_floating_bar_with_menu(self.hwnd as _, false);
+            }
+            cx.notify();
+        }
     }
 
     /// 切换悬浮窗拦截（检测前台 PPT/白板自动浮上去批注）
@@ -1216,8 +1290,6 @@ impl Render for CanvasView {
             div().into_any_element()
         };
         // 悬浮覆盖层：整窗透明，不显示信息栏/工具栏（穿透时点不到，批注时靠热键唤醒）
-        let root_bg = if overlay { gpui::rgba(0x00_000000) } else { Theme::canvas_bg(dark) };
-        let toolbar_el = crate::toolbar::render_toolbar(self, cx);
         let chrome: gpui::AnyElement = {
             div()
                 .flex()
@@ -1252,23 +1324,16 @@ impl Render for CanvasView {
                                 )),
                         ),
                 )
-                .child(toolbar_el)
+                .child(crate::toolbar::render_toolbar(self, cx))
                 .into_any_element()
         };
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(root_bg)
-            .child(chrome)
-            // 画布区：占满剩余空间，承载书写与自绘墨迹
-            .child(
-                div()
-                    .flex_1()
-                    .relative()
-                    .bg(root_bg)
-                    .child(
+        let canvas_area: gpui::AnyElement =
+            div()
+                .flex_1()
+                .relative()
+                .bg(if overlay { gpui::rgba(0x00_000000) } else { Theme::canvas_bg(dark) })
+                .child(
                         canvas(
                             move |bounds: Bounds<gpui::Pixels>, _window: &mut Window, _cx: &mut App| {
                                 let mut rendered: Vec<(gpui::Path<gpui::Pixels>, (f32, f32, f32, f32))> =
@@ -1363,8 +1428,112 @@ impl Render for CanvasView {
                         let (dx, dy) = scroll_delta_xy(&ev.delta);
                         this.on_scroll(pos.x.as_f32(), pos.y.as_f32(), dx, dy,
                             ev.modifiers.shift, ev.modifiers.alt, cx);
-                    })),
-            )
-            .child(settings_panel)
+                    }))
+            .into_any_element();
+
+        // 按形态组装：悬浮栏只显示主栏；批注层透明+主栏+画布；白板含信息栏+画布
+        match self.window_mode {
+            fink_platform::WindowMode::FloatingBar => {
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui::rgba(0x00_000000))
+                    .child(crate::toolbar::render_toolbar(self, cx))
+                    .into_any_element()
+            }
+            fink_platform::WindowMode::Overlay => {
+                // 批注层：画布 absolute 铺满；flex 占位把工具栏推到底部居中
+                div()
+                    .size_full()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .bg(gpui::rgba(0x00_000000))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(gpui::px(0.))
+                            .left(gpui::px(0.))
+                            .right(gpui::px(0.))
+                            .bottom(gpui::px(0.))
+                            .child(canvas_area),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .pb(gpui::px(24.))
+                            .child(crate::toolbar::render_toolbar(self, cx)),
+                    )
+                    .child(settings_panel)
+                    .into_any_element()
+            }
+            fink_platform::WindowMode::Board => {
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .bg(Theme::canvas_bg(dark))
+                    .child(chrome)
+                    .child(canvas_area)
+                    .child(settings_panel)
+                    .child(if self.exhibit_open {
+                        div()
+                            .absolute()
+                            .top(gpui::px(120.))
+                            .right(gpui::px(20.))
+                            .w(gpui::px(280.))
+                            .h(gpui::px(210.))
+                            .bg(Theme::toolbar_bg(dark))
+                            .border_1()
+                            .border_color(Theme::toolbar_border(dark))
+                            .rounded(gpui::px(10.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .text_size(gpui::px(14.))
+                                    .text_color(Theme::ink(dark))
+                                    .child(if self.exhibit_frozen { "视频展台 · 已定格" } else { "视频展台" }),
+                            )
+                            .child(
+                                div()
+                                    .mt(gpui::px(10.))
+                                    .text_size(gpui::px(11.))
+                                    .text_color(Theme::muted(dark))
+                                    .child("摄像头画面（需设备接入）"),
+                            )
+                            .child(
+                                div()
+                                    .mt(gpui::px(12.))
+                                    .flex()
+                                    .gap(gpui::px(8.))
+                                    .child(
+                                        div().id("exhibit-freeze").px(gpui::px(10.)).py(gpui::px(4.))
+                                            .rounded(gpui::px(6.)).bg(Theme::selected_tool_bg(dark))
+                                            .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
+                                            .child("定格/继续")
+                                            .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.toggle_exhibit_freeze(cx))),
+                                    )
+                                    .child(
+                                        div().id("exhibit-close").px(gpui::px(10.)).py(gpui::px(4.))
+                                            .rounded(gpui::px(6.)).bg(Theme::selected_tool_bg(dark))
+                                            .text_size(gpui::px(11.)).text_color(Theme::ink(dark))
+                                            .child("关闭")
+                                            .on_mouse_down(MouseButton::Left, cx.listener(|v, _e, _w, cx| v.toggle_exhibit(cx))),
+                                    ),
+                            )
+                            .into_any_element()
+                    } else {
+                        div().into_any_element()
+                    })
+                    .into_any_element()
+            }
+        }
     }
 }

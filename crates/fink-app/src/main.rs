@@ -55,7 +55,7 @@ fn run_gui() -> Result<()> {
                             }
                             // 默认普通白板窗口（可见工具栏）；点"悬浮批注"切到透明覆盖层
                             // 覆盖层默认穿透不挡下层，用 Ctrl+Shift+Space 唤醒批注
-                            platform::set_mode_addr(hwnd as usize, platform::WindowMode::Board);
+                            platform::set_mode_addr(hwnd as usize, platform::WindowMode::FloatingBar);
                             // 全局热键：Ctrl+Shift+Space 切批注模式；Ctrl+Shift+B 切悬浮/白板
                             let mods = platform::MOD_CTRL | platform::MOD_SHIFT_KEY;
                             if !platform::register_hotkey_addr(hwnd as usize, 1, mods, 0x20) {
