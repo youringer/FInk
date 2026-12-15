@@ -217,8 +217,14 @@ pub fn render_toolbar(
         .child(btn("more", "more_f", "更多", state.panel == Some(Panel::More), false, view, cx,
             |v, cx| v.toggle_panel(Panel::More, cx)))
         .child(sep(dark))
-        .child(btn("board", "board_f", "白板", view.window_mode == WindowMode::Board, false, view, cx,
-            |v, cx| v.switch_mode(WindowMode::Board, cx)))
+        .child(btn("board", "board_f", if view.window_mode == WindowMode::Board { "退出白板" } else { "白板" }, view.window_mode == WindowMode::Board, false, view, cx,
+            |v, cx| {
+                if v.window_mode == WindowMode::Board {
+                    v.switch_mode(fink_platform::WindowMode::FloatingBar, cx);
+                } else {
+                    v.switch_mode(fink_platform::WindowMode::Board, cx);
+                }
+            }))
         .child(btn("freeze", "freeze_f", "定格", view.frozen, false, view, cx, |v, cx| v.toggle_freeze(cx)));
     // 退出只在设置页，主栏不放（避免误触导致程序消失）
     row = row.child(main);
