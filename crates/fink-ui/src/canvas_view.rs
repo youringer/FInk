@@ -179,6 +179,8 @@ pub struct CanvasView {
     pub status: String,
     /// 窗口句柄（地址值），用于悬浮覆盖层形态切换
     hwnd: usize,
+    /// 是否处于定格（页面冻结）状态：冻结后禁止新书写，切到光标模式
+    pub frozen: bool,
     /// 当前窗口形态
     pub window_mode: fink_platform::WindowMode,
     /// 是否处于批注模式（覆盖层接收笔/触摸）
@@ -256,6 +258,7 @@ impl CanvasView {
             auto_beautify: false,
             status: "就绪".to_string(),
             hwnd: 0,
+            frozen: false,
             // 启动时 main.rs 已切到 Overlay 并解除穿透，内部状态须与之保持一致，
             // 否则渲染走 FloatingBar 分支、工具栏点位与命中测试错位。
             window_mode: fink_platform::WindowMode::Overlay,
@@ -718,6 +721,25 @@ impl CanvasView {
         self.annotating = !self.annotating;
         fink_platform::set_annotation_active_addr(self.hwnd, self.annotating);
         self.status = if self.annotating { "批注模式：落笔书写".to_string() } else { "穿透模式：下层可操作".to_string() };
+        cx.notify();
+    }
+
+    /// 切换定格（页面冻结）：冻结后禁止新书写，自动切到光标模式，按钮切为“解除定格”
+    /// 对应 ICC-CE ToggleInkFreeze：冻结页面、切光标、阻断新墨迹。
+    pub fn toggle_freeze(&mut self, cx: &mut Context<Self>) {
+        self.frozen = !self.frozen;
+        if self.frozen {
+            // 冻结：切光标模式，禁止书写
+            self.tool = Tool::Cursor;
+            fink_platform::set_select_mode_addr(self.hwnd, true);
+            self.annotating = false;
+            fink_platform::set_annotation_active_addr(self.hwnd, false);
+            self.status = "定格：页面已冻结，切到光标".to_string();
+        } else {
+            self.annotating = true;
+            fink_platform::set_annotation_active_addr(self.hwnd, true);
+            self.status = "解除定格：可恢复书写".to_string();
+        }
         cx.notify();
     }
 

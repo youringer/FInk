@@ -219,7 +219,7 @@ pub fn render_toolbar(
         .child(sep(dark))
         .child(btn("board", "board_f", "白板", view.window_mode == WindowMode::Board, false, view, cx,
             |v, cx| v.switch_mode(WindowMode::Board, cx)))
-        .child(btn("freeze", "freeze_f", "定格", false, false, view, cx, |v, cx| v.toggle_annotation(cx)));
+        .child(btn("freeze", "freeze_f", "定格", view.frozen, false, view, cx, |v, cx| v.toggle_freeze(cx)));
     // 退出只在设置页，主栏不放（避免误触导致程序消失）
     row = row.child(main);
 
