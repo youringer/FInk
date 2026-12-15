@@ -40,8 +40,11 @@ use crate::theme::{Theme, PALETTE};
 /// 当前工具
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
-    /// 选择/光标：不书写，画布区笔输入透传给下层应用（可点选、拖动下层窗口）。
+    /// 选择/套索：在批注层选中已有笔迹（对应 ICC-CE builtin.select，AnnotationOnly 显隐规则）。
     Select,
+    /// 光标/鼠标：不书写，画布区笔输入透传给下层应用（可点选、拖动下层窗口）。
+    /// 始终显示（对应 ICC-CE builtin.cursor，AlwaysShow 显隐规则）。
+    Cursor,
     Pen,
     Brush,
     Highlighter,
@@ -61,6 +64,7 @@ impl Tool {
     pub fn label(&self) -> &'static str {
         match self {
             Tool::Select => "选择",
+            Tool::Cursor => "光标",
             Tool::Pen => "硬笔",
             Tool::Brush => "软笔",
             Tool::Highlighter => "荧光",
@@ -77,7 +81,7 @@ impl Tool {
         }
     }
 
-    /// 是否为两点锚定的几何工具
+    /// 是否为两点锚定的几何工具（不含选择/光标，它们不产生笔迹）
     pub fn is_shape(&self) -> bool {
         matches!(
             self,
@@ -311,10 +315,10 @@ impl CanvasView {
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
         self.tool = tool;
         // 选择/光标模式：画布笔输入不产生墨迹，可点选下层；其余工具恢复书写
-        fink_platform::set_select_mode_addr(self.hwnd, tool == Tool::Select);
+        fink_platform::set_select_mode_addr(self.hwnd, matches!(tool, Tool::Select | Tool::Cursor));
         // 点笔/几何工具直接进入批注层（悬浮栏形态下）
         if self.window_mode == fink_platform::WindowMode::FloatingBar
-            && tool != Tool::Select
+            && !matches!(tool, Tool::Select | Tool::Cursor)
         {
             self.switch_mode(fink_platform::WindowMode::Overlay, cx);
         }

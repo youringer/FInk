@@ -203,6 +203,8 @@ pub fn render_toolbar(
     main = main
         .child(btn("select", "mouse_f", "选择", view.tool == Tool::Select, false, view, cx,
             |v, cx| v.set_tool(Tool::Select, cx)))
+        .child(btn("cursor", "cursor_f", "光标", view.tool == Tool::Cursor, false, view, cx,
+            |v, cx| v.set_tool(Tool::Cursor, cx)))
         .child(btn("pen", "brush_f", "软笔", pen_tool, false, view, cx,
             |v, cx| v.toggle_panel(Panel::Pen, cx)))
         .child(btn("shapes", "shape_f", "几何", view.tool.is_shape(), false, view, cx,
