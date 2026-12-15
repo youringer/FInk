@@ -51,6 +51,10 @@ fn run_gui() -> Result<()> {
                         }
                         // 启动即可写：全屏透明、解除穿透
                         platform::set_mode_addr(hwnd, platform::WindowMode::Overlay);
+                        // set_mode(Overlay) 内部会开启 WS_EX_TRANSPARENT（穿透），
+                        // 若不解除，鼠标点击会全部落到下层窗口，工具栏"点都点不动"。
+                        // 启动默认进入批注态：解除穿透，让工具栏可点、画布可写。
+                        platform::set_annotation_active_addr(hwnd, true);
                         let mods = platform::MOD_CTRL | platform::MOD_SHIFT_KEY;
                         if !platform::register_hotkey_addr(hwnd, 1, mods, 0x20) {
                             tracing::warn!("注册批注热键失败");

@@ -5,7 +5,7 @@ use winapi::shared::minwindef::DWORD;
 use winapi::shared::windef::HWND;
 use winapi::um::winuser::{
     SetWindowPos, GetWindowLongW, SetWindowLongW, RegisterHotKey, UnregisterHotKey,
-    GetSystemMetrics, SetLayeredWindowAttributes,
+    GetSystemMetrics, SetLayeredWindowAttributes, GetClientRect,
     HWND_TOPMOST, HWND_NOTOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
     SWP_FRAMECHANGED, SWP_SHOWWINDOW,
     GWL_EXSTYLE, GWL_STYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED,
@@ -127,11 +127,11 @@ pub fn place_floating_bar_with_menu(hwnd: HWND, menu_open: bool) {
 fn restore_window_size(hwnd: HWND) {
     let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    let (w, h) = ((sw * 3 / 4).min(1280), (sh * 3 / 4).min(800));
-    let x = (sw - w) / 2;
-    let y = (sh - h) / 2;
+    // 铺满屏幕工作区：GPUI 内部 bounds 在全屏启动时已固定为屏幕尺寸，
+    // 若这里把窗口缩到 3/4，absolute().bottom(0) 会定位到窗口外，
+    // 工具栏被裁掉（"白板看不到按钮/点不动"）。保持整屏尺寸最稳妥。
     unsafe {
-        SetWindowPos(hwnd, HWND_NOTOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, sw, sh, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
     }
 }
 
@@ -200,4 +200,15 @@ pub fn set_mode_addr(hwnd_addr: usize, mode: WindowMode) {
 /// 当前是否处于穿透（非批注）状态
 pub fn is_click_through(hwnd: HWND) -> bool {
     unsafe { (GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD & WS_EX_TRANSPARENT) != 0 }
+}
+
+/// 读取窗口实际客户区尺寸。set_mode 用 Win32 SetWindowPos 改尺寸后，
+/// GPUI 内部 bounds 不会自动同步，需用此值调用 Window::resize 对齐。
+pub fn client_size_addr(hwnd_addr: usize) -> (f32, f32) {
+    if hwnd_addr == 0 { return (0.0, 0.0); }
+    unsafe {
+        let mut rc: winapi::shared::windef::RECT = std::mem::zeroed();
+        if GetClientRect(hwnd_addr as HWND, &mut rc) == 0 { return (0.0, 0.0); }
+        ((rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32)
+    }
 }

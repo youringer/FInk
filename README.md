@@ -15,13 +15,18 @@
 
 全部自研，不依赖任何第三方闭源墨迹组件（详见 `docs/背景与决策.md`）。
 
-## 现状（1.3.0，持续开发中）
+## 1.3.1 修复（2026-12-15）
+- 修复"工具栏点都点不动"：启动进入批注层后没有解除 `WS_EX_TRANSPARENT`，鼠标点击全部穿透到下层；现在启动即解除穿透，工具栏可点、画布可写。
+- 修复白板模式工具栏不可见/不可点：`set_mode(Board)` 缩小窗口后 GPUI 内部 bounds 未同步，`absolute().bottom(0)` 被裁到窗口外；改为整屏尺寸保持一致。
+- 触屏/手写笔点底部工具栏不再被指针钩子吞掉（底部 120px 让给 GPUI 按钮，画布区仍独占书写）。
+
+## 现状（1.3.1，持续开发中）
 
 应用图标：`assets/fink.ico`（Fi 连笔书法字 + nk，半透明墨底，朱砂笔锋），生成脚本 `scripts/make_icon.py`，已嵌入 exe 与官网。
 
 官网视觉：墨、纸、朱砂三色，非对称排版与汉字编号，不用渐变与发光配色。
 
-窗口形态（1.3.0）：
+窗口形态（1.3.1）：
 - 默认普通白板窗口；点工具栏"悬浮批注"切到全屏透明覆盖层
 - 覆盖层**默认鼠标穿透**，不挡下层应用；`Ctrl+Shift+Space` 唤醒/退出批注模式（取消/恢复穿透）
 - `Ctrl+Shift+B` 在悬浮覆盖层与白板窗口间切换
@@ -66,7 +71,7 @@
 ## 打包与下载
 
 ```bat
-python scripts\package.py 1.3.0
+python scripts\package.py 1.3.1
 ```
 
 本机安装 Inno Setup 6 时同时生成绿色版 zip 与 Setup.exe；否则只生成绿色版。产物在 `E:\FInk\packages\`。发布到 GitHub Release 后，下载页 `web/download.html` 的 `RELEASE.published` 才置为 true（避免死链）。

@@ -176,6 +176,9 @@ pub struct CanvasView {
     pub window_mode: fink_platform::WindowMode,
     /// 是否处于批注模式（覆盖层接收笔/触摸）
     pub annotating: bool,
+    /// set_mode 用 Win32 改了窗口尺寸，需通知 GPUI 同步 bounds，
+    /// 否则 absolute 定位按旧尺寸算，工具栏被裁到窗口外。
+    need_sync_size: bool,
     /// 是否显示设置面板
     pub show_settings: bool,
     /// 设置面板绑定的配置副本
@@ -249,8 +252,11 @@ impl CanvasView {
             auto_beautify: false,
             status: "就绪".to_string(),
             hwnd: 0,
-            window_mode: fink_platform::WindowMode::FloatingBar,
-            annotating: false,
+            // 启动时 main.rs 已切到 Overlay 并解除穿透，内部状态须与之保持一致，
+            // 否则渲染走 FloatingBar 分支、工具栏点位与命中测试错位。
+            window_mode: fink_platform::WindowMode::Overlay,
+            annotating: true,
+            need_sync_size: false,
             show_settings: false,
             settings: AppSettings::default(),
             update_rx: None,
@@ -726,8 +732,14 @@ impl CanvasView {
         if self.hwnd == 0 { return; }
         self.window_mode = mode;
         fink_platform::set_mode_addr(self.hwnd, mode);
+        self.need_sync_size = true; // set_mode 改了 Win32 尺寸，下一帧同步给 GPUI
         self.annotating = mode == Overlay;
-        fink_platform::set_annotation_active_addr(self.hwnd, self.annotating);
+        // 只有 Overlay 需要根据 annotating 切换穿透；FloatingBar/Board 由 set_mode
+        // 自身设为可点。若在这里对 Board 调用 set_annotation_active(false)，会把
+        // set_mode(Board) 刚关掉的穿透又打开，导致白板工具栏"点都点不动"。
+        if mode == Overlay {
+            fink_platform::set_annotation_active_addr(self.hwnd, true);
+        }
         self.status = match mode {
             FloatingBar => "悬浮主栏 · 点笔开始批注".to_string(),
             Overlay => "批注中 · 工具栏可点".to_string(),
@@ -1277,7 +1289,17 @@ impl CanvasView {
 }
 
 impl Render for CanvasView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        // set_mode 用 Win32 SetWindowPos 改了窗口尺寸，GPUI 的 bounds 不会自动更新，
+        // 导致 absolute 定位按旧尺寸计算（工具栏被裁到窗口外）。这里读实际客户区
+        // 尺寸并通知 GPUI，使布局与真实窗口一致。
+        if self.need_sync_size {
+            self.need_sync_size = false;
+            let (w, h) = fink_platform::client_size_addr(self.hwnd);
+            if w > 0.0 && h > 0.0 {
+                window.resize(gpui::size(gpui::px(w), gpui::px(h)));
+            }
+        }
         // 回放中显示回放帧，否则显示当前页世界坐标笔迹
         let mut strokes_snapshot: Vec<Stroke> = if let Some(pb) = &self.playback {
             pb.frames.get(pb.index).cloned().unwrap_or_default()
@@ -1359,7 +1381,9 @@ impl Render for CanvasView {
             div()
                 .flex_1()
                 .relative()
-                .bg(if overlay { gpui::rgba(0x00_000000) } else { Theme::canvas_bg(dark) })
+                // 画布层始终透明：不透明背景会在白板下盖住后续绘制的工具栏。
+                // 白板底色由最外层容器提供，网格/笔迹由 paint_path 画在透明层上。
+                .bg(gpui::rgba(0x00_000000))
                 .child(
                         canvas(
                             move |bounds: Bounds<gpui::Pixels>, _window: &mut Window, _cx: &mut App| {
@@ -1460,35 +1484,21 @@ impl Render for CanvasView {
 
         // 单窗口架构：画布铺满 + 底部精简工具栏。写字链路（Win32 指针钩子）直接作用在本窗口。
         let toolbar_el = crate::toolbar::render_toolbar(self, cx, &self.toolbar_state);
-        match self.window_mode {
-            fink_platform::WindowMode::FloatingBar | fink_platform::WindowMode::Overlay => {
-                // 悬浮形态：全屏透明画布 + 底部窄工具栏（默认可写，不必先切换）
-                div()
-                    .size_full()
-                    .relative()
-                    .bg(gpui::rgba(0x00_000000))
-                    .child(
-                        div().absolute().top(gpui::px(0.)).left(gpui::px(0.))
-                            .right(gpui::px(0.)).bottom(gpui::px(0.))
-                            .child(canvas_area),
-                    )
-                    .child(
-                        div().absolute().bottom(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
-                            .child(toolbar_el),
-                    )
-                    .child(settings_panel)
-                    .into_any_element()
-            }
-            fink_platform::WindowMode::Board => {
-                // 白板：信息栏 + 画布 + 底部工具栏 + 视频展台
-                div()
-                    .size_full().relative().flex().flex_col()
-                    .bg(Theme::canvas_bg(dark))
-                    .child(chrome)
-                    .child(
-                        div().flex_1().relative()
-                            .child(canvas_area)
-                            .child(if self.exhibit_open {
+        // 统一渲染：三种模式共用同一套 canvas + toolbar 布局，避免不同分支
+        // 因元素 move/布局差异导致白板模式工具栏不显示、点不动。
+        div()
+            .size_full()
+            .relative()
+            .bg(if self.window_mode == fink_platform::WindowMode::Board {
+                Theme::canvas_bg(dark)
+            } else {
+                gpui::rgba(0x00_000000)
+            })
+            .child(
+                div().absolute().top(gpui::px(0.)).left(gpui::px(0.))
+                    .right(gpui::px(0.)).bottom(gpui::px(0.))
+                    .child(canvas_area)
+.child(if self.exhibit_open {
                                 div()
                                     .absolute().top(gpui::px(16.)).right(gpui::px(16.))
                                     .w(gpui::px(300.)).h(gpui::px(210.))
@@ -1538,15 +1548,21 @@ impl Render for CanvasView {
                                     .into_any_element()
                             } else {
                                 div().into_any_element()
-                            }),
-                    )
-                    .child(
-                        div().flex().justify_center().pb(gpui::px(12.))
-                            .child(crate::toolbar::render_toolbar(self, cx, &self.toolbar_state)),
-                    )
-                    .child(settings_panel)
-                    .into_any_element()
-            }
-        }
+                            })
+            )
+            .child(
+                div().absolute().bottom(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
+                    .child(toolbar_el),
+            )
+            .child(
+                if self.window_mode == fink_platform::WindowMode::Board {
+                    div().absolute().top(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
+                        .child(chrome).into_any_element()
+                } else {
+                    div().into_any_element()
+                },
+            )
+            .child(settings_panel)
+            .into_any_element()
     }
 }

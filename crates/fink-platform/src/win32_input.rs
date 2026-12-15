@@ -15,7 +15,7 @@ use winapi::shared::minwindef::{LPARAM, LRESULT, UINT, WPARAM};
 use winapi::shared::windef::{HWND, POINT};
 use winapi::um::commctrl::{SetWindowSubclass, RemoveWindowSubclass, DefSubclassProc};
 use winapi::um::winuser::{
-    GetMessageTime, GetPointerInfo, GetPointerPenInfo, ScreenToClient,
+    GetMessageTime, GetPointerInfo, GetPointerPenInfo, ScreenToClient, GetClientRect,
     WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED, WM_HOTKEY,
     POINTER_INFO, POINTER_PEN_INFO, POINTER_FLAG_INCONTACT,
     PT_TOUCH, PT_PEN,
@@ -69,6 +69,15 @@ pub fn uninstall(hwnd: HWND) {
 
 const SUBCLASS_ID: usize = 0x46494E4B; // "FINK"
 
+/// 指针客户区 y 是否落在底部工具栏带内（工具栏约 96px 高，留 24px 余量）。
+/// 落在带内的触摸/笔让给 GPUI 处理按钮点击，区外仍由书写通道独占。
+unsafe fn is_in_toolbar_band(hwnd: HWND, client_y: f32) -> bool {
+    let mut rc: winapi::shared::windef::RECT = std::mem::zeroed();
+    if GetClientRect(hwnd, &mut rc) == 0 { return false; }
+    let h = (rc.bottom - rc.top) as f32;
+    client_y >= h - 120.0
+}
+
 unsafe extern "system" fn subclass_proc(
     hwnd: HWND,
     msg: UINT,
@@ -88,7 +97,10 @@ unsafe extern "system" fn subclass_proc(
         WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
             match translate(msg, wparam, hwnd) {
                 Some(event) => {
-                    let consumed = event.device != PointerDevice::Mouse;
+                    // 触摸/笔落在底部工具栏区域时，不吞消息——交给 GPUI 让按钮可点。
+                    // 否则触屏上点工具栏按钮永远无效（"点都点不动"）。
+                    let in_toolbar = is_in_toolbar_band(hwnd, event.y);
+                    let consumed = event.device != PointerDevice::Mouse && !in_toolbar;
                     TX.with(|cell| {
                         if let Some(tx) = cell.borrow().as_ref() {
                             let _ = tx.send(event);
