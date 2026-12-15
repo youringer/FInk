@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """枫墨 FInk 打包脚本（产物全部落在 E 盘）
-用法: python scripts/package.py 1.3.2
+用法: python scripts/package.py 1.3.3
 生成绿色版 zip；若本机装有 Inno Setup 6 则额外调用 ISCC 生成 Setup.exe。
 """
 import os
@@ -10,11 +10,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = sys.argv[1] if len(sys.argv) > 1 else "1.3.2"
+VERSION = sys.argv[1] if len(sys.argv) > 1 else "1.3.3"
+RELEASE_PROFILE = "--release" in sys.argv
+PROFILE = "release" if RELEASE_PROFILE else "debug"
 
-exe = ROOT / "target" / "debug" / "fink-app.exe"
+exe = ROOT / "target" / PROFILE / "fink-app.exe"
 if not exe.exists():
-    sys.exit(f"未找到 exe，请先构建: {exe}")
+    sys.exit(f"未找到 exe（profile={PROFILE}），请先构建: {exe}")
 
 stage = ROOT / "dist" / f"FInk-{VERSION}-x64"
 packages = ROOT / "packages"
@@ -94,7 +96,9 @@ iscc = _find_iscc()
 if iscc:
     iss = ROOT / "installer" / "FInk.iss"
     if iss.exists():
-        subprocess.run([str(iscc), f"/DMyVersion={VERSION}", str(iss)], check=False)
+        res = subprocess.run([str(iscc), f"/DMyVersion={VERSION}", str(iss)])
+        if res.returncode != 0:
+            sys.exit(f"Inno Setup 编译失败（返回码 {res.returncode}）")
         print("安装包已生成")
 else:
     print("本机无 Inno Setup 6，跳过 Setup.exe（绿色版可用）")

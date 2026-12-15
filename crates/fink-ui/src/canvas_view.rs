@@ -40,6 +40,8 @@ use crate::theme::{Theme, PALETTE};
 /// 当前工具
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
+    /// 选择/光标：不书写，画布区笔输入透传给下层应用（可点选、拖动下层窗口）。
+    Select,
     Pen,
     Brush,
     Highlighter,
@@ -58,6 +60,7 @@ pub enum Tool {
 impl Tool {
     pub fn label(&self) -> &'static str {
         match self {
+            Tool::Select => "选择",
             Tool::Pen => "硬笔",
             Tool::Brush => "软笔",
             Tool::Highlighter => "荧光",
@@ -176,9 +179,6 @@ pub struct CanvasView {
     pub window_mode: fink_platform::WindowMode,
     /// 是否处于批注模式（覆盖层接收笔/触摸）
     pub annotating: bool,
-    /// set_mode 用 Win32 改了窗口尺寸，需通知 GPUI 同步 bounds，
-    /// 否则 absolute 定位按旧尺寸算，工具栏被裁到窗口外。
-    need_sync_size: bool,
     /// 是否显示设置面板
     pub show_settings: bool,
     /// 设置面板绑定的配置副本
@@ -256,7 +256,6 @@ impl CanvasView {
             // 否则渲染走 FloatingBar 分支、工具栏点位与命中测试错位。
             window_mode: fink_platform::WindowMode::Overlay,
             annotating: true,
-            need_sync_size: false,
             show_settings: false,
             settings: AppSettings::default(),
             update_rx: None,
@@ -311,8 +310,12 @@ impl CanvasView {
 
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
         self.tool = tool;
+        // 选择/光标模式：画布笔输入不产生墨迹，可点选下层；其余工具恢复书写
+        fink_platform::set_select_mode_addr(self.hwnd, tool == Tool::Select);
         // 点笔/几何工具直接进入批注层（悬浮栏形态下）
-        if self.window_mode == fink_platform::WindowMode::FloatingBar {
+        if self.window_mode == fink_platform::WindowMode::FloatingBar
+            && tool != Tool::Select
+        {
             self.switch_mode(fink_platform::WindowMode::Overlay, cx);
         }
         cx.notify();
@@ -731,15 +734,24 @@ impl CanvasView {
         use fink_platform::WindowMode::*;
         if self.hwnd == 0 { return; }
         self.window_mode = mode;
-        fink_platform::set_mode_addr(self.hwnd, mode);
-        self.need_sync_size = true; // set_mode 改了 Win32 尺寸，下一帧同步给 GPUI
-        self.annotating = mode == Overlay;
-        // 只有 Overlay 需要根据 annotating 切换穿透；FloatingBar/Board 由 set_mode
-        // 自身设为可点。若在这里对 Board 调用 set_annotation_active(false)，会把
-        // set_mode(Board) 刚关掉的穿透又打开，导致白板工具栏"点都点不动"。
-        if mode == Overlay {
-            fink_platform::set_annotation_active_addr(self.hwnd, true);
+        // 只切换置顶/穿透，绝不改窗口样式或尺寸——GPUI 的窗口从创建起就是
+        // 全屏无边框，样式/尺寸由 GPUI 管。运行时用 Win32 改这些会让 GPUI
+        // 的 border_offset / logical_size 失配，命中坐标错位（按钮点不上）。
+        match mode {
+            FloatingBar => {
+                fink_platform::set_topmost_addr(self.hwnd, true);
+                fink_platform::set_annotation_active_addr(self.hwnd, false); // 可点
+            }
+            Overlay => {
+                fink_platform::set_topmost_addr(self.hwnd, true);
+                fink_platform::set_annotation_active_addr(self.hwnd, true);  // 可写
+            }
+            Board => {
+                fink_platform::set_topmost_addr(self.hwnd, false);
+                fink_platform::set_annotation_active_addr(self.hwnd, false); // 可点
+            }
         }
+        self.annotating = mode == Overlay;
         self.status = match mode {
             FloatingBar => "悬浮主栏 · 点笔开始批注".to_string(),
             Overlay => "批注中 · 工具栏可点".to_string(),
@@ -1271,12 +1283,19 @@ impl CanvasView {
         if ev.button != MouseButton::Left {
             return;
         }
+        // 选择模式下不产生墨迹（画布点击透给下层）
+        if self.tool == Tool::Select {
+            return;
+        }
         // 落笔时收起工具栏弹出面板（避免面板挡住书写区）
         self.close_panel();
         self.begin_stroke(ev.position.x.as_f32(), ev.position.y.as_f32(), 1.0);
     }
 
     fn on_mouse_move_local(&mut self, ev: &MouseMoveEvent) {
+        if self.tool == Tool::Select {
+            return;
+        }
         if self.drawing.is_none() && self.tool != Tool::Eraser {
             return;
         }
@@ -1289,17 +1308,10 @@ impl CanvasView {
 }
 
 impl Render for CanvasView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        // set_mode 用 Win32 SetWindowPos 改了窗口尺寸，GPUI 的 bounds 不会自动更新，
-        // 导致 absolute 定位按旧尺寸计算（工具栏被裁到窗口外）。这里读实际客户区
-        // 尺寸并通知 GPUI，使布局与真实窗口一致。
-        if self.need_sync_size {
-            self.need_sync_size = false;
-            let (w, h) = fink_platform::client_size_addr(self.hwnd);
-            if w > 0.0 && h > 0.0 {
-                window.resize(gpui::size(gpui::px(w), gpui::px(h)));
-            }
-        }
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        // 窗口尺寸由 GPUI 在 open_window 时通过 window_bounds 一次性确定，
+        // 不在 render 或 set_mode 里用 Win32 改尺寸——否则命中测试坐标与
+        // 视觉位置错位（"要点按钮下方才能点到"）。
         // 回放中显示回放帧，否则显示当前页世界坐标笔迹
         let mut strokes_snapshot: Vec<Stroke> = if let Some(pb) = &self.playback {
             pb.frames.get(pb.index).cloned().unwrap_or_default()
@@ -1339,7 +1351,6 @@ impl Render for CanvasView {
         } else {
             div().into_any_element()
         };
-        // 悬浮覆盖层：整窗透明，不显示信息栏/工具栏（穿透时点不到，批注时靠热键唤醒）
         let chrome: gpui::AnyElement = {
             div()
                 .flex()
@@ -1555,12 +1566,9 @@ impl Render for CanvasView {
                     .child(toolbar_el),
             )
             .child(
-                if self.window_mode == fink_platform::WindowMode::Board {
-                    div().absolute().top(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
-                        .child(chrome).into_any_element()
-                } else {
-                    div().into_any_element()
-                },
+                // 顶栏：三种形态都常驻，避免白板/覆盖层找不到状态与退出入口
+                div().absolute().top(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
+                    .child(chrome).into_any_element()
             )
             .child(settings_panel)
             .into_any_element()

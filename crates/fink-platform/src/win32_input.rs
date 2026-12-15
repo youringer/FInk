@@ -15,11 +15,17 @@ use winapi::shared::minwindef::{LPARAM, LRESULT, UINT, WPARAM};
 use winapi::shared::windef::{HWND, POINT};
 use winapi::um::commctrl::{SetWindowSubclass, RemoveWindowSubclass, DefSubclassProc};
 use winapi::um::winuser::{
-    GetMessageTime, GetPointerInfo, GetPointerPenInfo, ScreenToClient, GetClientRect,
+    GetMessageTime, GetPointerInfo, GetPointerPenInfo, ScreenToClient, GetClientRect, PostMessageW,
     WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED, WM_HOTKEY,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON,
     POINTER_INFO, POINTER_PEN_INFO, POINTER_FLAG_INCONTACT,
     PT_TOUCH, PT_PEN,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// 当前是否处于“选择/光标”模式：为 true 时触摸/笔在书写区不再产生墨迹，
+/// 让用户可操作下层（不误写）。工具栏区仍合成鼠标给 GPUI 按钮。
+static SELECT_MODE: AtomicBool = AtomicBool::new(false);
 
 /// 从窗口 subclasses 发到应用侧的事件通道
 pub type PointerSender = Sender<PointerEvent>;
@@ -46,6 +52,23 @@ pub fn channel() -> PointerReceiver {
     let (tx, rx) = mpsc::channel();
     TX.with(|cell| *cell.borrow_mut() = Some(tx));
     rx
+}
+
+/// 设置“选择/光标”模式：为 true 时触摸/笔在书写区不再产生墨迹，
+/// 让用户可操作下层（不误写）。工具栏区仍合成鼠标给 GPUI 按钮。
+pub fn set_select_mode(select: bool) {
+    SELECT_MODE.store(select, Ordering::SeqCst);
+}
+
+/// 设置“选择/光标”模式（hwnd 地址版，供上层调用）
+pub fn set_select_mode_addr(hwnd_addr: usize, select: bool) {
+    set_select_mode(select);
+    let _ = hwnd_addr;
+}
+
+/// 当前是否处于“选择/光标”模式
+pub fn is_select_mode() -> bool {
+    SELECT_MODE.load(Ordering::SeqCst)
 }
 
 /// 在指定 HWND 上安装指针子类。重复安装会返回错误。
@@ -97,20 +120,40 @@ unsafe extern "system" fn subclass_proc(
         WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERCAPTURECHANGED => {
             match translate(msg, wparam, hwnd) {
                 Some(event) => {
-                    // 触摸/笔落在底部工具栏区域时，不吞消息——交给 GPUI 让按钮可点。
-                    // 否则触屏上点工具栏按钮永远无效（"点都点不动"）。
+                    let is_touch_or_pen = event.device != PointerDevice::Mouse;
                     let in_toolbar = is_in_toolbar_band(hwnd, event.y);
-                    let consumed = event.device != PointerDevice::Mouse && !in_toolbar;
-                    TX.with(|cell| {
-                        if let Some(tx) = cell.borrow().as_ref() {
-                            let _ = tx.send(event);
+
+                    if is_touch_or_pen && in_toolbar {
+                        // 触摸/笔点工具栏按钮：GPUI 不把 WM_POINTER 分发到元素，
+                        // 所以合成鼠标消息走 GPUI 的按钮命中路径。原消息吞掉，
+                        // 避免被二次解释成滚动/书写。
+                        let xy = ((event.y as i32) << 16) | (event.x as i32 & 0xffff);
+                        match event.phase {
+                            PointerPhase::Down => {
+                                PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON as WPARAM, xy as LPARAM);
+                            }
+                            PointerPhase::Up | PointerPhase::Cancel => {
+                                PostMessageW(hwnd, WM_LBUTTONUP, 0, xy as LPARAM);
+                            }
+                            _ => {}
                         }
-                    });
-                    if consumed {
-                        // 触摸/笔由本通道独占处理：必须吞掉，否则 GPUI 会把它
-                        // 二次解释成滚动，导致单指滑动触发缩放/旋转而非书写。
                         return 0;
                     }
+
+                    // 触摸/笔在书写区：选择模式下不产生墨迹（可操作下层），否则走 TX 通道书写。
+                    // 鼠标不走 TX（它会走 GPUI on_mouse_down 写字），否则两条路径重复
+                    // begin_stroke 导致笔迹错乱/写不出。
+                    if is_touch_or_pen {
+                        if SELECT_MODE.load(Ordering::SeqCst) && !in_toolbar {
+                            // 选择模式：吞掉，不写墨迹，下层可被点选
+                            return 0;
+                        }
+                        TX.with(|cell| {
+                            if let Some(tx) = cell.borrow().as_ref() { let _ = tx.send(event); }
+                        });
+                        return 0;
+                    }
+                    // 鼠标：转发给 GPUI（canvas 写字 + 按钮命中）
                 }
                 None => {}
             }

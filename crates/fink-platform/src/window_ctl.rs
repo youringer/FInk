@@ -145,36 +145,29 @@ pub fn set_opacity(hwnd: HWND, alpha: u8) {
 /// 切换到指定形态。
 /// Overlay：全屏透明置顶，但【默认鼠标穿透】——不挡下层应用操作，
 ///         只有激活批注模式（set_annotation_active(true)）时才接收笔/触摸。
-/// Board：普通窗口，用于白板独立书写。
+/// 切换形态的样式（置顶/穿透/边框）。
+///
+/// 关键：这里**不再改窗口尺寸**。尺寸由 GPUI 在 open_window 时用
+/// window_bounds 一次性确定。此前本函数用 Win32 SetWindowPos 改尺寸，
+/// 而 GPUI 内部的 logical_size 仍停在旧值，命中测试坐标与视觉位置错位，
+/// 表现为"要点按钮下方才能点到、有的点不上、写字落点偏"。
 pub fn set_mode(hwnd: HWND, mode: WindowMode) {
     match mode {
         WindowMode::FloatingBar => {
-            // 悬浮主栏：小窗、置顶、无边框、不穿透（按钮可点）
             set_click_through(hwnd, false);
             set_topmost(hwnd, true);
-            set_borderless(hwnd, true);
-            unsafe {
-                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD;
-                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as i32);
-            }
-            place_floating_bar(hwnd);
+            // 不再运行时改边框/尺寸：窗口已由 WindowOptions/TitlebarOptions
+            // 一次性定为全屏无边框。运行时改样式会让 GPUI 的 border_offset
+            // 失配，表现为"要点按钮下方才能点到、有的点不上"。
         }
         WindowMode::Overlay => {
             set_topmost(hwnd, true);
-            set_borderless(hwnd, true);
-            unsafe {
-                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD;
-                SetWindowLongW(hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED) as i32);
-            }
-            fill_primary_screen(hwnd);
-            // 关键：覆盖层默认穿透，否则盖住整个屏幕，下层没法用
+            // 覆盖层默认穿透，否则盖住整个屏幕，下层没法用
             set_click_through(hwnd, true);
         }
         WindowMode::Board => {
             set_click_through(hwnd, false);
             set_topmost(hwnd, false);
-            set_borderless(hwnd, false);
-            restore_window_size(hwnd);
         }
     }
 }
@@ -210,6 +203,11 @@ pub fn hide_from_taskbar(hwnd: HWND) {
         let ex = (ex | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
         SetWindowLongW(hwnd, GWL_EXSTYLE, ex as i32);
     }
+}
+
+/// 主屏尺寸（供 GPUI 在创建窗口时用 window_bounds 设定初始尺寸）
+pub fn screen_size() -> (i32, i32) {
+    unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
 }
 
 /// 读取窗口实际客户区尺寸。set_mode 用 Win32 SetWindowPos 改尺寸后，

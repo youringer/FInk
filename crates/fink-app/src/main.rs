@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use gpui::{App, AppContext, AsyncApp, WindowBackgroundAppearance, WindowOptions};
+use gpui::{App, AppContext, AsyncApp, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, px};
 use gpui_platform::application;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -31,12 +31,27 @@ fn run_gui() -> Result<()> {
     let hotkey_rx = platform::hotkey_channel();
     let app = application();
 
+    // 窗口尺寸必须由 GPUI 从创建时就确定：若在 open_window 回调里再用 Win32
+    // SetWindowPos 改尺寸，GPUI 内部的 logical_size 与真实 client 会不一致，
+    // 命中测试坐标错位（表现为"要点按钮下方才能点到、有的点不上"）。
+    let (sw, sh) = platform::screen_size();
+    let bounds = Bounds { origin: gpui::point(px(0.0), px(0.0)), size: gpui::size(px(sw as f32), px(sh as f32)) };
+
     app.run(move |cx: &mut App| {
         let _ = cx.open_window(
             WindowOptions {
                 window_background: WindowBackgroundAppearance::Transparent,
                 focus: false,
                 show: true,
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                // 用 GPUI 原生方式隐藏系统标题栏；不要用 Win32 set_borderless 改样式，
+                // 否则 GPUI 的 border_offset 不更新，命中坐标整体偏移。
+                titlebar: Some(TitlebarOptions {
+                    title: None,
+                    appears_transparent: true,
+                    traffic_light_position: None,
+                }),
+                is_resizable: false,
                 ..Default::default()
             },
             move |window, cx| {
@@ -51,11 +66,10 @@ fn run_gui() -> Result<()> {
                         }
                         // 批注工具只在托盘显示，不占任务栏/Alt-Tab 图标
                         platform::hide_from_taskbar(hwnd as _);
-                        // 启动即可写：全屏透明、解除穿透
-                        platform::set_mode_addr(hwnd, platform::WindowMode::Overlay);
-                        // set_mode(Overlay) 内部会开启 WS_EX_TRANSPARENT（穿透），
-                        // 若不解除，鼠标点击会全部落到下层窗口，工具栏"点都点不动"。
-                        // 启动默认进入批注态：解除穿透，让工具栏可点、画布可写。
+                        // 置顶（不改样式/尺寸/穿透）。无边框已由 WindowOptions
+                        // 的 appears_transparent 处理，避免 GPUI border_offset 失配。
+                        platform::set_topmost_addr(hwnd, true);
+                        // 启动默认进入批注态：解除穿透，让工具栏可点、画布可写
                         platform::set_annotation_active_addr(hwnd, true);
                         let mods = platform::MOD_CTRL | platform::MOD_SHIFT_KEY;
                         if !platform::register_hotkey_addr(hwnd, 1, mods, 0x20) {

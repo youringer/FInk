@@ -1,15 +1,15 @@
 {
-  "latest": "1.3.2",
+  "latest": "1.3.3",
   "releases": [
     {
-      "version": "1.3.2",
-      "tag": "v1.3.2",
+      "version": "1.3.3",
+      "tag": "v1.3.3",
       "channel": "stable",
-      "asset": "FInk-1.3.2-x64.zip",
-      "sha256": "PLACEHOLDER_REPLACE_AT_RELEASE",
-      "size": 0,
-      "notes": "工具栏换实心粗体图标+朱砂毛笔预览；窗口从任务栏隐藏，只在托盘显示；提供 Setup.exe 安装包。",
-      "published_at": "2026-12-15"
+      "asset": "FInk-1.3.3-x64.zip",
+      "sha256": "fa7d69c4378cc2c733a816d3bd3e6b81bd1d965ad59e15352b331d0533479451",
+      "size": 72495301,
+      "notes": "新增选择/光标工具与选择模式（画布笔输入透传下层，可点选不误写）；工具栏图标统一为实心粗体（参考 Inkeys）；移除运行时 set_borderless 修复命中偏移；顶栏三模式常驻；版本递增。",
+      "published_at": "2026-12-16"
     }
   ]
 }

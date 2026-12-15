@@ -178,8 +178,7 @@ pub fn render_toolbar(
                 .child(btn("timer", "timer", "计时", false, false, view, cx, |v, cx| v.start_countdown(cx)))
                 .child(btn("dice", "dice", "点名", false, false, view, cx, |v, cx| v.pick_name(cx)))
                 .child(btn("camera", "camera", "截图", false, false, view, cx, |v, cx| v.take_screenshot(cx)))
-                .child(btn("update", "update", "更新", false, false, view, cx, |v, cx| v.check_update(cx)))
-                .child(btn("exit", "exit", "退出", false, false, view, cx, |v, cx| v.exit_app(cx)));
+                .child(btn("update", "update", "更新", false, false, view, cx, |v, cx| v.check_update(cx)));
             stack = stack.child(panel_shell(dark, grid.into_any_element()));
         }
         None => {}
@@ -202,7 +201,8 @@ pub fn render_toolbar(
         .rounded(px(12.));
     let pen_tool = matches!(view.tool, Tool::Pen | Tool::Brush | Tool::Highlighter | Tool::Laser);
     main = main
-        .child(btn("select", "mouse_f", "选择", false, false, view, cx, |v, cx| v.set_tool(Tool::Pen, cx)))
+        .child(btn("select", "mouse_f", "选择", view.tool == Tool::Select, false, view, cx,
+            |v, cx| v.set_tool(Tool::Select, cx)))
         .child(btn("pen", "brush_f", "软笔", pen_tool, false, view, cx,
             |v, cx| v.toggle_panel(Panel::Pen, cx)))
         .child(btn("shapes", "shape_f", "几何", view.tool.is_shape(), false, view, cx,
@@ -217,9 +217,8 @@ pub fn render_toolbar(
         .child(sep(dark))
         .child(btn("board", "board_f", "白板", view.window_mode == WindowMode::Board, false, view, cx,
             |v, cx| v.switch_mode(WindowMode::Board, cx)))
-        .child(btn("freeze", "freeze_f", "定格", false, false, view, cx, |v, cx| v.toggle_annotation(cx)))
-        .child(sep(dark))
-        .child(btn("exit", "exit", "退出", false, false, view, cx, |v, cx| v.exit_app(cx)));
+        .child(btn("freeze", "freeze_f", "定格", false, false, view, cx, |v, cx| v.toggle_annotation(cx)));
+    // 退出只在设置页，主栏不放（避免误触导致程序消失）
     row = row.child(main);
 
     stack = stack.child(div().flex().justify_center().child(row));

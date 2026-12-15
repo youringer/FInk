@@ -1,0 +1,96 @@
+name: 构建 FInk
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_HOME: E:/cargo-home
+      CARGO_TARGET_DIR: E:/FInk/target
+      TEMP: E:/FInk/tmp
+      TMP: E:/FInk/tmp
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+
+      - name: 固定 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          target: x86_64-pc-windows-msvc
+
+      - name: 缓存 Cargo 依赖
+        uses: actions/cache@v4
+        with:
+          path: |
+            E:\cargo-home\registry
+            E:\cargo-home\git
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
+      - name: 安装 MinGW（提供 dlltool）
+        run: |
+          choco install mingw -y --no-progress || true
+          echo "D:\arke\tools\mingw\mingw64\bin" >> $GITHUB_PATH 2>/dev/null || true
+
+      - name: 构建 Release
+        run: |
+          cargo build --workspace --release
+
+      - name: 产出构建物（上传）
+        uses: actions/upload-artifact@v4
+        with:
+          name: fink-app-release
+          path: E:/FInk/target/release/fink-app.exe
+
+  release:
+    needs: build
+    runs-on: windows-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+
+      - name: 下载构建物
+        uses: actions/download-artifact@v4
+        with:
+          name: fink-app-release
+          path: E:/FInk/target/release
+
+      - name: 准备发布目录
+        run: |
+          mkdir -p E:/FInk/dist/FInk-${{ github.ref_name }}-x64
+          cp E:/FInk/target/release/fink-app.exe E:/FInk/dist/FInk-${{ github.ref_name }}-x64/FInk.exe
+          cp E:/FInk/assets/fink.ico E:/FInk/dist/FInk-${{ github.ref_name }}-x64/fink.ico
+          cp E:/FInk/README.md E:/FInk/dist/FInk-${{ github.ref_name }}-x64/README.md
+          cp E:/FInk/LICENSE E:/FInk/dist/FInk-${{ github.ref_name }}-x64/LICENSE
+
+      - name: 打包 zip
+        run: |
+          cd E:/FInk/dist
+          7z a FInk-${{ github.ref_name }}-x64.zip "FInk-${{ github.ref_name }}-x64" || powershell -Command "Compress-Archive -Path 'FInk-${{ github.ref_name }}-x64' -DestinationPath 'FInk-${{ github.ref_name }}-x64.zip' -Force"
+
+      - name: 上传 Release 资产
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.ref_name }}
+          name: FInk ${{ github.ref_name }}
+          body: |
+            见 GitHub Releases 更新日志。
+          files: |
+            E:/FInk/dist/FInk-${{ github.ref_name }}-x64.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
