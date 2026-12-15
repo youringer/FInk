@@ -49,6 +49,8 @@ fn run_gui() -> Result<()> {
                         if let Err(e) = platform::install(hwnd as _) {
                             tracing::warn!("安装 Win32 指针钩子失败: {}", e);
                         }
+                        // 批注工具只在托盘显示，不占任务栏/Alt-Tab 图标
+                        platform::hide_from_taskbar(hwnd as _);
                         // 启动即可写：全屏透明、解除穿透
                         platform::set_mode_addr(hwnd, platform::WindowMode::Overlay);
                         // set_mode(Overlay) 内部会开启 WS_EX_TRANSPARENT（穿透），

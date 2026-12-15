@@ -3,7 +3,7 @@
 
 use gpui::{div, prelude::*, px, rgba, svg, Context, MouseButton};
 use crate::canvas_view::{CanvasView, Tool};
-use crate::icons::icon;
+use crate::icons::{icon, icon_filled};
 use crate::theme::{Theme, PALETTE};
 use fink_platform::WindowMode;
 
@@ -37,7 +37,8 @@ fn btn(
 ) -> gpui::AnyElement {
     let dark = view.dark_mode;
     let fg = if disabled { 0xb8c0cb } else { ink(active, dark) };
-    let data = icon(ico, fg);
+    // 以 _f 结尾的图标用实心填充（参考 Inkeys 粗体工具栏）
+    let data = if ico.ends_with("_f") { icon_filled(ico, fg) } else { icon(ico, fg) };
     div()
         .id(id.to_string())
         .w(px(50.)).h(px(52.))
@@ -46,7 +47,7 @@ fn btn(
         .bg(if active { rgba(0xd6_f0ea_ff) } else { rgba(0x00_000000) })
         .hover(|el| el.bg(if active { rgba(0xd6_f0ea_ff) } else { Theme::selected_tool_bg(dark) }))
         .child(svg().data(&data).w(px(18.)).h(px(18.)).text_color(gpui::rgb(fg)).flex_none())
-        .child(div().text_size(px(10.)).line_height(px(12.))
+        .child(div().text_size(px(11.)).line_height(px(13.))
             .text_color(if active { rgba(0x0c_7a6b_ff) } else { Theme::muted(dark) })
             .child(label.to_string()))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _ev, _w, cx| {
@@ -67,7 +68,14 @@ fn stroke_preview(dark: bool) -> gpui::AnyElement {
         c & 0xff_ffff
     ).into_bytes();
     let data: std::sync::Arc<[u8]> = bytes.into();
-    svg().data(&data).w(px(300.)).h(px(46.)).text_color(gpui::rgb(if dark { 0xe8edf3 } else { 0x2b3440 })).into_any_element()
+    // 参考图：黑色流畅曲线 + 右侧红色毛笔预览
+    let brush = icon_filled("preview_brush_f", 0xd9_3b2f);
+    let brush: std::sync::Arc<[u8]> = brush.into();
+    div().w_full().flex().items_center()
+        .child(svg().data(&data).w(px(280.)).h(px(46.))
+            .text_color(gpui::rgb(if dark { 0xe8edf3 } else { 0x2b3440 })))
+        .child(svg().data(&brush).w(px(28.)).h(px(28.)).text_color(gpui::rgb(0xd9_3b2f)))
+        .into_any_element()
 }
 
 /// 面板外壳（左上方浮层，白底圆角 + 阴影 + 细边框）
@@ -179,20 +187,14 @@ pub fn render_toolbar(
 
     // ---- 主条：左侧独立笔预览框 + 9 按钮 ----
     let mut row = div().flex().items_center().gap(px(0.));
-    // 独立笔预览框（Inkeys 特征）
-    let preview_icon = match view.tool {
-        Tool::Pen => "pen", Tool::Brush => "brush", Tool::Highlighter => "marker",
-        Tool::Laser => "laser", Tool::Eraser => "eraser", Tool::Line => "line",
-        Tool::Arrow => "arrow", Tool::Rectangle => "rect", Tool::Circle => "circle",
-        _ => "brush",
-    };
-    let preview_color = view.color & 0x00ff_ffff;
-    let preview_data = icon(preview_icon, preview_color);
+    // 笔预览框：参考图是浅灰底 + 朱砂红实心毛笔
+    let preview_color = 0xd9_3b2f;
+    let preview_data: std::sync::Arc<[u8]> = icon_filled("preview_brush_f", preview_color).into();
     row = row.child(div().w(px(56.)).h(px(52.)).mr(px(8.))
         .flex().items_center().justify_center().rounded(px(10.))
-        .border_2().border_color(Theme::toolbar_border(dark))
-        .bg(Theme::toolbar_bg(dark))
-        .child(svg().data(&preview_data).w(px(22.)).h(px(22.)).text_color(gpui::rgb(preview_color))));
+        .border_1().border_color(Theme::toolbar_border(dark))
+        .bg(if dark { rgba(0x33_ffffff) } else { rgba(0xf2_f4f7_ff) })
+        .child(svg().data(&preview_data).w(px(30.)).h(px(30.)).text_color(gpui::rgb(preview_color))));
     // 主体白条
     let mut main = div().flex().items_center().px(px(5.)).py(px(3.))
         .bg(Theme::toolbar_bg(dark))
@@ -200,22 +202,22 @@ pub fn render_toolbar(
         .rounded(px(12.));
     let pen_tool = matches!(view.tool, Tool::Pen | Tool::Brush | Tool::Highlighter | Tool::Laser);
     main = main
-        .child(btn("select", "mouse", "选择", false, false, view, cx, |v, cx| v.set_tool(Tool::Pen, cx)))
-        .child(btn("pen", "brush", "软笔", pen_tool, false, view, cx,
+        .child(btn("select", "mouse_f", "选择", false, false, view, cx, |v, cx| v.set_tool(Tool::Pen, cx)))
+        .child(btn("pen", "brush_f", "软笔", pen_tool, false, view, cx,
             |v, cx| v.toggle_panel(Panel::Pen, cx)))
-        .child(btn("shapes", "shape", "几何", view.tool.is_shape(), false, view, cx,
+        .child(btn("shapes", "shape_f", "几何", view.tool.is_shape(), false, view, cx,
             |v, cx| v.toggle_panel(Panel::Shapes, cx)))
-        .child(btn("erase", "eraser", "擦除", view.tool == Tool::Eraser, false, view, cx,
+        .child(btn("erase", "eraser_f", "擦除", view.tool == Tool::Eraser, false, view, cx,
             |v, cx| v.set_tool(Tool::Eraser, cx)))
-        .child(btn("undo", "undo", "撤回", false, false, view, cx, |v, cx| v.undo(cx)))
-        .child(btn("clear", "clear", "清空", false, false, view, cx, |v, cx| v.clear(cx)))
+        .child(btn("undo", "undo_f", "撤回", false, false, view, cx, |v, cx| v.undo(cx)))
+        .child(btn("clear", "clear_f", "清空", false, false, view, cx, |v, cx| v.clear(cx)))
         .child(sep(dark))
-        .child(btn("more", "collapse", "更多", state.panel == Some(Panel::More), false, view, cx,
+        .child(btn("more", "more_f", "更多", state.panel == Some(Panel::More), false, view, cx,
             |v, cx| v.toggle_panel(Panel::More, cx)))
         .child(sep(dark))
-        .child(btn("board", "grid", "白板", view.window_mode == WindowMode::Board, false, view, cx,
+        .child(btn("board", "board_f", "白板", view.window_mode == WindowMode::Board, false, view, cx,
             |v, cx| v.switch_mode(WindowMode::Board, cx)))
-        .child(btn("freeze", "freeze", "定格", false, false, view, cx, |v, cx| v.toggle_annotation(cx)))
+        .child(btn("freeze", "freeze_f", "定格", false, false, view, cx, |v, cx| v.toggle_annotation(cx)))
         .child(sep(dark))
         .child(btn("exit", "exit", "退出", false, false, view, cx, |v, cx| v.exit_app(cx)));
     row = row.child(main);

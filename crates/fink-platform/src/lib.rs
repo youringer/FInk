@@ -30,7 +30,7 @@ pub use gesture::{Gesture, GestureConfig, GestureRecognizer};
 pub use win32_input::{channel, hotkey_channel, install, uninstall, HotkeyReceiver, PointerReceiver};
 pub use uia::{apply_topmost, diagnose, is_topmost, TopmostLevel, UiaStatus};
 pub use window_ctl::{
-    client_size_addr, is_click_through, register_hotkey, register_hotkey_addr, set_annotation_active, set_annotation_active_addr,
+    client_size_addr, hide_from_taskbar, is_click_through, register_hotkey, register_hotkey_addr, set_annotation_active, set_annotation_active_addr,
     place_floating_bar, place_floating_bar_with_menu, set_borderless, set_click_through, set_mode,
     set_mode_addr, set_opacity, setup_toolbar_window, set_topmost, set_topmost_addr,
     unregister_hotkey,

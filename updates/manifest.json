@@ -1,14 +1,14 @@
 {
-  "latest": "1.3.1",
+  "latest": "1.3.2",
   "releases": [
     {
-      "version": "1.3.1",
-      "tag": "v1.3.1",
+      "version": "1.3.2",
+      "tag": "v1.3.2",
       "channel": "stable",
-      "asset": "FInk-1.3.1-x64.zip",
+      "asset": "FInk-1.3.2-x64.zip",
       "sha256": "PLACEHOLDER_REPLACE_AT_RELEASE",
       "size": 0,
-      "notes": "修复工具栏点不动（启动穿透未解除）、白板模式工具栏被裁切、触屏点按钮被吞。",
+      "notes": "工具栏换实心粗体图标+朱砂毛笔预览；窗口从任务栏隐藏，只在托盘显示；提供 Setup.exe 安装包。",
       "published_at": "2026-12-15"
     }
   ]

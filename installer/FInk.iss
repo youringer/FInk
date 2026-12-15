@@ -4,7 +4,7 @@
 
 #define MyAppName "枫墨 FInk"
 #ifndef MyVersion
-  #define MyVersion "1.3.1"
+  #define MyVersion "1.3.2"
 #endif
 #define MyPublisher "youringer"
 #define MyAppId "{{8F3C1B7A-5D42-4E9A-B6C8-FInk0F2A}}"
@@ -29,7 +29,8 @@ UninstallDisplayIcon={app}\FInk.exe
 ; UIA 超级置顶需安装到受保护路径（Program Files）且 exe 经 Authenticode 签名
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+; 中文语言包随项目自带（Inno Setup 官方安装不含中文），避免依赖系统 Languages 目录
+Name: "chinesesimplified"; MessagesFile: "Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "其他:"; Flags: unchecked

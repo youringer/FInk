@@ -8,7 +8,7 @@ use winapi::um::winuser::{
     GetSystemMetrics, SetLayeredWindowAttributes, GetClientRect,
     HWND_TOPMOST, HWND_NOTOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
     SWP_FRAMECHANGED, SWP_SHOWWINDOW,
-    GWL_EXSTYLE, GWL_STYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED,
+    GWL_EXSTYLE, GWL_STYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW,
     WS_CAPTION, WS_THICKFRAME, WS_SYSMENU, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
     WS_BORDER, WS_DLGFRAME,
     LWA_ALPHA, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
@@ -200,6 +200,16 @@ pub fn set_mode_addr(hwnd_addr: usize, mode: WindowMode) {
 /// 当前是否处于穿透（非批注）状态
 pub fn is_click_through(hwnd: HWND) -> bool {
     unsafe { (GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD & WS_EX_TRANSPARENT) != 0 }
+}
+
+/// 从任务栏/Alt-Tab 隐藏窗口（批注工具只在托盘显示，不占任务栏图标）。
+/// WS_EX_TOOLWINDOW 让窗口成为工具窗口，任务栏与 Alt-Tab 都不列出。
+pub fn hide_from_taskbar(hwnd: HWND) {
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as DWORD;
+        let ex = (ex | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
+        SetWindowLongW(hwnd, GWL_EXSTYLE, ex as i32);
+    }
 }
 
 /// 读取窗口实际客户区尺寸。set_mode 用 Win32 SetWindowPos 改尺寸后，
