@@ -178,7 +178,8 @@ pub fn render_toolbar(
                 .child(btn("timer", "timer", "计时", false, false, view, cx, |v, cx| v.start_countdown(cx)))
                 .child(btn("dice", "dice", "点名", false, false, view, cx, |v, cx| v.pick_name(cx)))
                 .child(btn("camera", "camera", "截图", false, false, view, cx, |v, cx| v.take_screenshot(cx)))
-                .child(btn("update", "update", "更新", false, false, view, cx, |v, cx| v.check_update(cx)));
+                .child(btn("update", "update", "更新", false, false, view, cx, |v, cx| v.check_update(cx)))
+                .child(btn("exit", "exit", "退出", false, false, view, cx, |v, cx| v.exit_app(cx)));
             stack = stack.child(panel_shell(dark, grid.into_any_element()));
         }
         None => {}
