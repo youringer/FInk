@@ -189,6 +189,8 @@ pub struct CanvasView {
     pub show_settings: bool,
     /// 设置面板绑定的配置副本
     pub settings: AppSettings,
+    /// 手势模式总开关（对应 ICC-CE builtin.gesture，独立边框段）
+    pub gesture_enabled: bool,
     /// 更新检查结果回传通道
     update_rx: Option<std::sync::mpsc::Receiver<String>>,
     /// 更新状态文案
@@ -267,6 +269,7 @@ impl CanvasView {
             annotating: true,
             show_settings: false,
             settings: AppSettings::default(),
+            gesture_enabled: true,
             update_rx: None,
             update_status: "未检查更新".to_string(),
             toolbar_anim: crate::animation::Timeline::started_open(
@@ -621,30 +624,32 @@ impl CanvasView {
         if self.gestures.active_count() >= 2 {
             writing_blocked = true;
         }
-        // 应用手势
-        for g in &gestures {
-            match *g {
-                Gesture::Transform { dx, dy, zoom, rotate, cx: gx, cy: gy } => {
-                    self.view.pan(dx, dy);
-                    self.view.zoom_at(gx, gy, zoom);
-                    if rotate.abs() > 1e-5 {
-                        self.view.rotate_at(gx, gy, rotate);
+        // 应用手势（仅在手势模式开启时生效；关闭时仅用于书写防误触）
+        if self.gesture_enabled {
+            for g in &gestures {
+                match *g {
+                    Gesture::Transform { dx, dy, zoom, rotate, cx: gx, cy: gy } => {
+                        self.view.pan(dx, dy);
+                        self.view.zoom_at(gx, gy, zoom);
+                        if rotate.abs() > 1e-5 {
+                            self.view.rotate_at(gx, gy, rotate);
+                        }
+                        writing_blocked = true;
                     }
-                    writing_blocked = true;
-                }
-                Gesture::Undo => {
-                    if let Some(s) = self.doc.current_page_mut().strokes.pop() {
-                        self.redo_stack.push(s);
+                    Gesture::Undo => {
+                        if let Some(s) = self.doc.current_page_mut().strokes.pop() {
+                            self.redo_stack.push(s);
+                        }
+                        writing_blocked = true;
                     }
-                    writing_blocked = true;
-                }
-                Gesture::Redo => {
-                    if let Some(s) = self.redo_stack.pop() {
-                        self.doc.current_page_mut().strokes.push(s);
+                    Gesture::Redo => {
+                        if let Some(s) = self.redo_stack.pop() {
+                            self.doc.current_page_mut().strokes.push(s);
+                        }
+                        writing_blocked = true;
                     }
-                    writing_blocked = true;
+                    Gesture::None => {}
                 }
-                Gesture::None => {}
             }
         }
         // 多指期间若正在单指书写，取消当前笔迹（避免手势混入墨迹）
@@ -1036,10 +1041,8 @@ impl CanvasView {
     /// 切换手势模式（对应 ICC-CE builtin.gesture，独立边框段）
     /// 多指手势识别已在 poll_pointer 中处理；此处仅切换开关并反馈状态。
     pub fn toggle_gesture(&mut self, cx: &mut Context<Self>) {
-        let cfg = *self.gestures.config();
-        let new_val = !cfg.pen_only; // 复用笔开关作为手势总开关的占位，避免新增字段
-        self.gestures = GestureRecognizer::new(GestureConfig { pen_only: new_val, ..cfg });
-        self.status = if new_val { "手势：开（多指可平移/缩放/撤回/重做）" } else { "手势：关" }.to_string();
+        self.gesture_enabled = !self.gesture_enabled;
+        self.status = if self.gesture_enabled { "手势：开（多指可平移/缩放/撤回/重做）" } else { "手势：关" }.to_string();
         cx.notify();
     }
 
