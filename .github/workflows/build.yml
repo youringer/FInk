@@ -22,6 +22,12 @@ jobs:
         with:
           toolchain: stable-x86_64-pc-windows-gnu
 
+      - name: 设置 Cargo 目录（Runner 可用路径，避免 E:/ 本地路径）
+        run: |
+          echo "CARGO_HOME=$HOME/.cargo" >> $GITHUB_ENV
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fink-target" >> $GITHUB_ENV
+          mkdir -p "$HOME/.cargo" "$RUNNER_TEMP/fink-target"
+
       - name: 缓存 Cargo 依赖
         uses: actions/cache@v4
         with:
