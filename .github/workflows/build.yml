@@ -50,7 +50,7 @@ jobs:
       - name: 准备发布目录
         run: |
           mkdir -p dist/FInk-${{ github.ref_name }}-x64
-          cp target/release/fink-app.exe dist/FInk-${{ github.ref_name }}-x64/FInk.exe
+          cp "$CARGO_TARGET_DIR/release/fink-app.exe" dist/FInk-${{ github.ref_name }}-x64/FInk.exe
           cp assets/fink.ico dist/FInk-${{ github.ref_name }}-x64/fink.ico
           cp README.md dist/FInk-${{ github.ref_name }}-x64/README.md
           cp LICENSE dist/FInk-${{ github.ref_name }}-x64/LICENSE
