@@ -1443,43 +1443,6 @@ impl Render for CanvasView {
         } else {
             div().into_any_element()
         };
-        let chrome: gpui::AnyElement = {
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(gpui::px(10.))
-                        .px(gpui::px(14.))
-                        .py(gpui::px(10.))
-                        .bg(Theme::toolbar_bg(dark))
-                        .border_b_1()
-                        .border_color(Theme::toolbar_border(dark))
-                        .child(
-                            div()
-                                .text_size(gpui::px(14.))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(Theme::ink(dark))
-                                .child("枫墨 FInk"),
-                        )
-                        .child(
-                            div()
-                                .ml(gpui::px(16.))
-                                .text_size(gpui::px(12.))
-                                .text_color(Theme::muted(dark))
-                                .child(format!(
-                                    "{} · {} · {} 笔{}{}{}",
-                                    status, page_info, tool_label, stroke_count,
-                                    if countdown_text.is_empty() { String::new() } else { format!(" · {}", countdown_text) },
-                                    if picked_text.is_empty() { String::new() } else { format!(" · {}", picked_text) },
-                                )),
-                        ),
-                )
-                .into_any_element()
-        };
-
         let canvas_area: gpui::AnyElement =
             div()
                 .flex_1()
@@ -1656,11 +1619,6 @@ impl Render for CanvasView {
             .child(
                 div().absolute().bottom(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
                     .child(toolbar_el),
-            )
-            .child(
-                // 顶栏：三种形态都常驻，避免白板/覆盖层找不到状态与退出入口
-                div().absolute().top(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
-                    .child(chrome).into_any_element()
             )
             .child(settings_panel)
             .into_any_element()
