@@ -333,16 +333,28 @@ pub fn render_toolbar(
         .child(separate_btn("gesture", "gesture_f", "手势", false, HidingRule::AnnotationOnly, view, cx, |v, cx| v.toggle_gesture(cx)))
         .child(separate_btn("exit", "exit_f", "退出", false, HidingRule::PPTOnly, view, cx, |v, cx| v.exit_app(cx)));
 
-    let row = div().flex().items_center().gap(px(0.))
+    // FLIP 动画：内容段（preview + main）随折叠动画缩放/淡出到 0，
+    // 独立边框段（fold/gesture/exit）始终可见，不参与缩放。
+    let anim = view.toolbar_eased();
+    let content_opacity = if view.toolbar_collapsed {
+        (1.0 - anim.opacity) as f32
+    } else {
+        anim.opacity as f32
+    };
+
+    let content = div()
+        .flex().items_center().gap(px(0.))
+        .opacity(content_opacity)
         .child(preview)
-        .child(main)
+        .child(main);
+
+    let row = div().flex().items_center().gap(px(0.))
+        .child(content)
         .child(separate);
 
     // FLIP 动画：面板展开/收起时的过渡
-    let anim = view.toolbar_eased();
     let panel_el = match state.panel {
         Some(_) => {
-            // 面板展开时：从 0 缩放+透明度渐入
             div()
                 .opacity(anim.opacity as f32)
                 .child(stack)
