@@ -1,17 +1,17 @@
 {
-  "latest": "1.3.5",
+  "latest": "1.3.6",
   "releases": [
     {
-      "version": "1.3.5",
-      "tag": "v1.3.5",
+      "version": "1.3.6",
+      "tag": "v1.3.6",
       "channel": "stable",
-      "asset": "FInk-1.3.5-x64.zip",
-      "sha256": "C8000A8F6E83D24E683B050CAE16E6CD3A07400E9F9A08F650164FB646FA595F",
-      "size": 6066201,
-      "setup_asset": "FInk-1.3.5-x64.Setup.exe",
-      "setup_sha256": "A5F4CC67342FEC0CA88966E776BC5454AE873E6AB375F415F527A8CA6CDC32D4",
-      "setup_size": 6085353,
-      "notes": "按 ICC-CE 1:1 重构 FloatingToolbar：cursor→pen→quickColorPalette→inkFreeze→clear→[eraser/eraserByStrokes/select/shapeDraw/undo/redo/cursorWithDel]组合组→separator→whiteboard→tools→fold/gesture/exit 独立边框段；接入 animation.rs Timeline FLIP 显隐动画（400ms EaseOutBack，可打断倒放）；退出按钮独立边框段；清空按钮朱砂红强调；版本递增。",
+      "asset": "FInk-1.3.6-x64.zip",
+      "sha256": "972f50340c31834f648744310d3d9bb142a73c893a7af74de6b298f28bc6ce12",
+      "size": 6109752,
+      "setup_asset": "FInk-1.3.6-x64.Setup.exe",
+      "setup_sha256": "e5bf71c6e090911e407ad9f0a5c6e06a04a811613301b12ad63bdb9eca9a9f0c",
+      "setup_size": 6083785,
+      "notes": "按 ICC-CE 1:1 重构 FloatingToolbar 主条布局与显隐规则（cursor→pen→quickColorPalette→inkFreeze→clear→[eraser/eraserByStrokes/select/shapeDraw/undo/redo/cursorWithDel]组合组→separator→whiteboard→tools→fold/gesture/exit 独立边框段）；接入 animation.rs Timeline FLIP 显隐动画（400ms EaseOutBack，位移+透明度可打断倒放）；退出按钮独立边框段；清空按钮朱砂红强调；补齐缺失图标（quickColorPalette/fold/whiteboard/cursorWithDel）；版本递增 1.3.5 → 1.3.6。",
       "published_at": "2026-12-16"
     }
   ]

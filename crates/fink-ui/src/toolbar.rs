@@ -6,10 +6,11 @@
 //!   → separator → whiteboard → tools → fold(独立边框) → gesture(独立边框) → exit(独立边框, PPTOnly)
 //!
 //! 显隐规则对照 ICC-CE ToolbarRuleset：
-//!   AlwaysShow 始终可见；AnnotationOnly 仅批注模式可见；PPTOnly 仅演示模式可见（FInk 中简化为始终可见）。
+//!   AlwaysShow 始终可见；AnnotationOnly 仅批注模式可见；PPTOnly 仅演示模式可见
 //!   独立边框段（fold/gesture/exit）各为固定方形胶囊，不参与跨度补间。
 //!
-//! 动画：接入 `animation.rs` Timeline（400ms EaseOutBack，可打断倒放），面板显隐走 FLIP 过渡。
+//! 动画：接入 `animation.rs` Timeline（400ms EaseOutBack，可打断倒放），
+//! 内容段折叠/展开走 FLIP 过渡（位移 + 透明度共用同一时间轴）。
 
 use gpui::{
     div, prelude::*, px, rgba, svg, Context, MouseButton,
@@ -24,6 +25,8 @@ use fink_platform::WindowMode;
 pub enum Panel {
     /// 笔型面板：笔迹预览 + 笔型列表 + 粗细 + 调色盘
     Pen,
+    /// 快速调色盘：直接点选颜色（对应 ICC-CE builtin.quickColorPalette）
+    QuickColor,
     /// 几何形状面板
     Shapes,
     /// 更多工具面板
@@ -37,7 +40,7 @@ pub enum HidingRule {
     AlwaysShow,
     /// 仅批注模式显示（对应 AnnotationOnly，非选择/光标工具时）
     AnnotationOnly,
-    /// 仅演示/白板模式显示（对应 PPTOnly，FInk 中简化为 Board 模式可见）
+    /// 仅演示/白板模式显示（对应 PPTOnly，PPT 联动放映中可见）
     PPTOnly,
 }
 
@@ -161,6 +164,23 @@ fn stroke_preview(dark: bool) -> gpui::AnyElement {
         .into_any_element()
 }
 
+/// 快速调色盘面板：色球网格（对应 ICC-CE builtin.quickColorPalette）
+fn quick_color_panel(dark: bool, view: &CanvasView, cx: &mut Context<CanvasView>) -> gpui::AnyElement {
+    let mut colors = div().flex().flex_wrap().gap(px(6.));
+    for (i, color) in PALETTE.iter().enumerate() {
+        let c = *color;
+        let (r, g, b, a) = fink_render::unpack_color(c);
+        colors = colors.child(div().id(format!("qc-{}", i)).w(px(30.)).h(px(30.)).rounded(px(6.))
+            .bg(gpui::Rgba { r, g, b, a })
+            .border_2().border_color(if view.color == c { Theme::accent(dark) } else { rgba(0x00_000000) })
+            .on_mouse_down(MouseButton::Left, cx.listener(move |v, _e, _w, cx| v.set_color(c, cx))));
+    }
+    div().w(px(200.)).flex().flex_col().items_start().gap(px(8.))
+        .child(div().text_size(px(11.)).text_color(Theme::muted(dark)).child("快速调色"))
+        .child(colors)
+        .into_any_element()
+}
+
 /// 面板外壳（左上方浮层，白底圆角 + 阴影 + 细边框）
 fn panel_shell(dark: bool, inner: gpui::AnyElement) -> gpui::AnyElement {
     div()
@@ -231,6 +251,9 @@ pub fn render_toolbar(
                 .child(colors));
             stack = stack.child(panel_shell(dark, col.into_any_element()));
         }
+        Some(Panel::QuickColor) => {
+            stack = stack.child(panel_shell(dark, quick_color_panel(dark, view, cx)));
+        }
         Some(Panel::Shapes) => {
             let mut grid = div().flex().flex_wrap().gap(px(4.)).w(px(400.));
             let shapes: [(Tool, &str, &str); 8] = [
@@ -249,8 +272,8 @@ pub fn render_toolbar(
         Some(Panel::More) => {
             let mut grid = div().flex().flex_wrap().gap(px(4.)).w(px(470.));
             grid = grid
-                .child(btn("undo", "undo", "撤回", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.undo(cx)))
-                .child(btn("redo", "redo", "重做", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.redo(cx)))
+                .child(btn("undo", "undo_f", "撤回", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.undo(cx)))
+                .child(btn("redo", "redo_f", "重做", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.redo(cx)))
                 .child(btn("save", "save", "保存", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.save_document(cx)))
                 .child(btn("open", "open", "打开", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.open_document(cx)))
                 .child(btn("play", "play", "回放", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.start_playback(cx)))
@@ -276,7 +299,7 @@ pub fn render_toolbar(
     let pen_tool = matches!(view.tool, Tool::Pen | Tool::Brush | Tool::Highlighter | Tool::Laser);
     let is_shape = view.tool.is_shape();
 
-    // 内容段（无独立边框）：cursor → pen → color → freeze → clear → [组合组]
+    // 内容段（无独立边框）：cursor → pen → quickColorPalette → inkFreeze → clear → [组合组]
     let mut main = div().flex().items_center().px(px(5.)).py(px(3.))
         .bg(Theme::toolbar_bg(dark))
         .border_1().border_color(Theme::toolbar_border(dark))
@@ -290,20 +313,20 @@ pub fn render_toolbar(
         .child(btn("pen", "brush_f", "软笔", pen_tool, false, HidingRule::AlwaysShow, view, cx,
             |v, cx| v.toggle_panel(Panel::Pen, cx)))
         // builtin.quickColorPalette：快速调色盘，AnnotationOnly
-        .child(btn("color", "color", "颜色", false, false, HidingRule::AnnotationOnly, view, cx,
-            |v, cx| v.toggle_panel(Panel::Pen, cx)))
+        .child(btn("quickColorPalette", "color", "调色", false, false, HidingRule::AnnotationOnly, view, cx,
+            |v, cx| v.toggle_panel(Panel::QuickColor, cx)))
         // builtin.inkFreeze：定格，AlwaysShow
-        .child(btn("freeze", "freeze_f", "定格", view.frozen, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.toggle_freeze(cx)))
+        .child(btn("inkFreeze", "freeze_f", "定格", view.frozen, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.toggle_freeze(cx)))
         // builtin.clear：清空，AlwaysShow，红色强调
         .child(btn("clear", "clear_f", "清空", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.clear(cx)))
         // ---- 组合组（AnnotationOnly）：eraser, eraserByStrokes, select, shapeDraw, undo, redo, cursorWithDel ----
-        .child(btn("erase", "eraser_f", "擦除", view.tool == Tool::Eraser, false, HidingRule::AnnotationOnly, view, cx,
+        .child(btn("eraser", "eraser_f", "擦除", view.tool == Tool::Eraser, false, HidingRule::AnnotationOnly, view, cx,
             |v, cx| v.set_tool(Tool::Eraser, cx)))
         .child(btn("eraserByStrokes", "eraserByStrokes", "笔画擦", false, false, HidingRule::AnnotationOnly, view, cx,
             |v, cx| { v.erase_mode = if v.erase_mode == crate::canvas_view::EraseMode::Point { crate::canvas_view::EraseMode::Stroke } else { crate::canvas_view::EraseMode::Point }; v.set_tool(Tool::Eraser, cx); }))
         .child(btn("select", "mouse_f", "选择", view.tool == Tool::Select, false, HidingRule::AnnotationOnly, view, cx,
             |v, cx| v.set_tool(Tool::Select, cx)))
-        .child(btn("shapes", "shape_f", "几何", is_shape, false, HidingRule::AnnotationOnly, view, cx,
+        .child(btn("shapeDraw", "shape_f", "几何", is_shape, false, HidingRule::AnnotationOnly, view, cx,
             |v, cx| v.toggle_panel(Panel::Shapes, cx)))
         .child(btn("undo", "undo_f", "撤回", false, false, HidingRule::AnnotationOnly, view, cx, |v, cx| v.undo(cx)))
         .child(btn("redo", "redo_f", "重做", false, false, HidingRule::AnnotationOnly, view, cx, |v, cx| v.redo(cx)))
@@ -315,7 +338,7 @@ pub fn render_toolbar(
 
     // whiteboard → tools（AlwaysShow，仍在内容段）
     main = main
-        .child(btn("board", "board_f", if view.window_mode == WindowMode::Board { "退出白板" } else { "白板" }, view.window_mode == WindowMode::Board, false, HidingRule::AlwaysShow, view, cx,
+        .child(btn("whiteboard", "board_f", if view.window_mode == WindowMode::Board { "退出白板" } else { "白板" }, view.window_mode == WindowMode::Board, false, HidingRule::AlwaysShow, view, cx,
             |v, cx| {
                 if v.window_mode == WindowMode::Board {
                     v.switch_mode(fink_platform::WindowMode::FloatingBar, cx);
@@ -323,13 +346,8 @@ pub fn render_toolbar(
                     v.switch_mode(fink_platform::WindowMode::Board, cx);
                 }
             }))
-        .child(btn("more", "more_f", "更多", state.panel == Some(Panel::More), false, HidingRule::AlwaysShow, view, cx,
-            |v, cx| v.toggle_panel(Panel::More, cx)))
-        // PPT 联动翻页：仅在与 PowerPoint/WPS 联动且处于放映模式时可见（PPTOnly）
-        .child(btn("ppt-prev", "ppt_prev_f", "上一页", false, false, HidingRule::PPTOnly, view, cx,
-            |v, cx| v.ppt_prev(cx)))
-        .child(btn("ppt-next", "ppt_next_f", "下一页", false, false, HidingRule::PPTOnly, view, cx,
-            |v, cx| v.ppt_next(cx)));
+        .child(btn("tools", "more_f", "更多", state.panel == Some(Panel::More), false, HidingRule::AlwaysShow, view, cx,
+            |v, cx| v.toggle_panel(Panel::More, cx)));
 
     // 独立边框段（各自方形胶囊，不与内容段共享边框）：fold → gesture → exit
     let mut separate = div().flex().items_center().gap(px(4.));
@@ -346,10 +364,18 @@ pub fn render_toolbar(
     } else {
         anim.opacity as f32
     };
+    // 位移补间：内容段宽度随 EaseOutBack 曲线缩放，独立边框段不参与
+    let content_scale = if view.toolbar_collapsed {
+        (1.0 - anim.value) as f32
+    } else {
+        anim.value as f32
+    };
 
     let content = div()
         .flex().items_center().gap(px(0.))
         .opacity(content_opacity)
+        // 位移补间：宽度按 EaseOutBack 曲线缩放（模拟 ICC-CE 跨度补间）
+        .w(px(300.0 * content_scale.max(0.1)))
         .child(preview)
         .child(main);
 

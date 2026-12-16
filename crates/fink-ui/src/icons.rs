@@ -61,6 +61,18 @@ pub const ICONS: &[(&str, &str)] = &[
     ("eraserByStrokes", "m7 21-4-4a2 2 0 0 1 0-2.8L14 3.2a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L11 21z M17 14l-4 4 M17 18l-4-4"),
     // 手势：三指拍击/多指手势（对应 ICC-CE builtin.gesture）
     ("gesture",  "M10 22h4c-2.49 0-4.5-2.01-4.5-4.5S13.49 13 16 13s4.5 2.01 4.5 4.5H22"),
+
+    // 快速调色盘：调色盘 + 颜色球（对应 ICC-CE builtin.quickColorPalette）
+    ("quickColorPalette", "M3 3v18h18V3H3z M7 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z M12 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z M17 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"),
+
+    // 折叠：向左折叠箭头（对应 ICC-CE builtin.fold，独立边框段）
+    ("fold", "M6 18l6-6 6 6"),
+
+    // 白板：画板形状（对应 ICC-CE builtin.whiteboard）
+    ("whiteboard", "M3 3v18h18V3H3z M8 8h8v8H8z M14 14h2v2h-2z"),
+
+    // 清除+鼠标：鼠标箭头 + 删除符号（对应 ICC-CE builtin.cursorWithDel）
+    ("cursorWithDel", "M4 2.5 L4 20 L8.7 15.6 L12.1 22.3 L15.6 20.6 L12.2 14 L19.8 13.2 Z M13 5l2 2-2 2"),
 ];
 
 /// 实心图标集（参考 Inkeys 工具栏：粗体填充图标，视觉分量足）。
@@ -88,6 +100,14 @@ pub const SOLID_ICONS: &[(&str, &str)] = &[
     ("freeze_f", "M12 1.5 l1.6 3.1 3.4-1.4 -1.4 3.4 3.1 1.6 -3.1 1.6 1.4 3.4 -3.4-1.4 -1.6 3.1 -1.6-3.1 -3.4 1.4 1.4-3.4 -3.1-1.6 3.1-1.6 -1.4-3.4 3.4 1.4z M12 8.5 a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"),
     // 退出：实心登出/出门（对应 ICC-CE builtin.exit，独立边框段）
     ("exit_f", "M21 12H9 M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5"),
+    // 折叠：实心折叠箭头（对应 ICC-CE builtin.fold，独立边框段）
+    ("fold_f", "M6 18l6-6 6 6"),
+    // 手势：实心手势（对应 ICC-CE builtin.gesture，独立边框段）
+    ("gesture_f", "M10 22h4c-2.49 0-4.5-2.01-4.5-4.5S13.49 13 16 13s4.5 2.01 4.5 4.5H22"),
+    // 白板：实心画板（对应 ICC-CE builtin.whiteboard）
+    ("whiteboard_f", "M3 3v18h18V3H3z M8 8h8v8H8z M14 14h2v2h-2z"),
+    // 清除+鼠标：实心鼠标 + 删除（对应 ICC-CE builtin.cursorWithDel）
+    ("cursorWithDel_f", "M4 2.5 L4 20 L8.7 15.6 L12.1 22.3 L15.6 20.6 L12.2 14 L19.8 13.2 Z M13 5l2 2-2 2"),
     // 预览毛笔：参考图的红色实心毛笔（笔尖朝下）
     ("preview_brush_f", "M14.5 1.5 l7.5 7.5 -4 4 -7.5-7.5 z M10.2 6.3 l7.5 7.5 -5.2 5.2 c-3.1 3.1-6.7 2.4-8.1 2.1 0-1.4 0-4.6 2.5-7.1 z"),
     // PPT 上一页：实心左箭头（对应 ICC-CE PPT 联动翻页）
