@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-and-release:
+  build:
     runs-on: windows-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     defaults:
@@ -43,31 +43,30 @@ jobs:
         run: |
           choco install mingw -y --no-progress || true
 
+      - name: 读取版本号（从 Cargo.toml）
+        run: |
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*version = "\(.*\)".*/\1/')
+          echo "FINK_VERSION=$VERSION" >> $GITHUB_ENV
+
       - name: 构建 Release
         run: |
           cargo build --workspace --release
 
       - name: 准备发布目录
         run: |
-          mkdir -p dist/FInk-${{ github.ref_name }}-x64
-          cp "$CARGO_TARGET_DIR/release/fink-app.exe" dist/FInk-${{ github.ref_name }}-x64/FInk.exe
-          cp assets/fink.ico dist/FInk-${{ github.ref_name }}-x64/fink.ico
-          cp README.md dist/FInk-${{ github.ref_name }}-x64/README.md
-          cp LICENSE dist/FInk-${{ github.ref_name }}-x64/LICENSE
+          mkdir -p dist/FInk-${{ env.FINK_VERSION }}-x64
+          cp "$CARGO_TARGET_DIR/release/fink-app.exe" dist/FInk-${{ env.FINK_VERSION }}-x64/FInk.exe
+          cp assets/fink.ico dist/FInk-${{ env.FINK_VERSION }}-x64/fink.ico
+          cp README.md dist/FInk-${{ env.FINK_VERSION }}-x64/README.md
+          cp LICENSE dist/FInk-${{ env.FINK_VERSION }}-x64/LICENSE
 
       - name: 打包 zip
         run: |
           cd dist
-          7z a FInk-${{ github.ref_name }}-x64.zip "FInk-${{ github.ref_name }}-x64" || powershell -Command "Compress-Archive -Path 'FInk-${{ github.ref_name }}-x64' -DestinationPath 'FInk-${{ github.ref_name }}-x64.zip' -Force"
+          7z a FInk-${{ env.FINK_VERSION }}-x64.zip "FInk-${{ env.FINK_VERSION }}-x64" || powershell -Command "Compress-Archive -Path 'FInk-${{ env.FINK_VERSION }}-x64' -DestinationPath 'FInk-${{ env.FINK_VERSION }}-x64.zip' -Force"
 
-      - name: 上传 Release 资产
-        uses: softprops/action-gh-release@v2
+      - name: 上传构建产物（供后续人工发布 Release）
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v${{ github.ref_name }}
-          name: FInk ${{ github.ref_name }}
-          body: |
-            见 GitHub Releases 更新日志。
-          files: |
-            dist/FInk-${{ github.ref_name }}-x64.zip
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: fink-${{ env.FINK_VERSION }}-x64
+          path: dist/FInk-${{ env.FINK_VERSION }}-x64.zip
