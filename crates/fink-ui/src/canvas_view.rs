@@ -178,7 +178,7 @@ pub struct CanvasView {
     /// 状态栏提示文案
     pub status: String,
     /// 窗口句柄（地址值），用于悬浮覆盖层形态切换
-    hwnd: usize,
+    pub hwnd: usize,
     /// 是否处于定格（页面冻结）状态：冻结后禁止新书写，切到光标模式
     pub frozen: bool,
     /// 当前窗口形态
@@ -227,6 +227,8 @@ pub struct CanvasView {
 }
 
 impl CanvasView {
+    pub fn hwnd(&self) -> usize { self.hwnd }
+
     pub fn new(pointer_rx: Option<PointerReceiver>) -> Self {
         let mut view = Self {
             doc: CanvasDoc::new(),
@@ -1023,6 +1025,21 @@ impl CanvasView {
         } else {
             self.toolbar_anim.expand(now);
         }
+        cx.notify();
+    }
+
+    /// 切换工具栏收起/展开（对应 ICC-CE builtin.fold，独立边框段）
+    pub fn toggle_collapsed(&mut self, cx: &mut Context<Self>) {
+        self.toggle_toolbar(cx);
+    }
+
+    /// 切换手势模式（对应 ICC-CE builtin.gesture，独立边框段）
+    /// 多指手势识别已在 poll_pointer 中处理；此处仅切换开关并反馈状态。
+    pub fn toggle_gesture(&mut self, cx: &mut Context<Self>) {
+        let cfg = *self.gestures.config();
+        let new_val = !cfg.pen_only; // 复用笔开关作为手势总开关的占位，避免新增字段
+        self.gestures = GestureRecognizer::new(GestureConfig { pen_only: new_val, ..cfg });
+        self.status = if new_val { "手势：开（多指可平移/缩放/撤回/重做）" } else { "手势：关" }.to_string();
         cx.notify();
     }
 

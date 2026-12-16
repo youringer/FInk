@@ -1,0 +1,23 @@
+[package]
+name = "fink-reader"
+version = "1.0.1"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gpui = { package = "gpui-pre", version = "=0.3.11", default-features = false, features = ["windows-manifest"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11" }
+gpui_windows = { package = "gpui-pre-windows", version = "=0.3.11" }
+fink-platform = { path = "../fink-platform" }
+raw-window-handle = "0.6"
+tracing = "0.1"
+ureq = "2"
+urlencoding = "2"
+winapi = { version = "0.3", features = ["winuser", "windef"] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

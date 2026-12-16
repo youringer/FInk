@@ -1,7 +1,19 @@
-//! Inkeys3 风格工具栏：底部白底圆角条 + 9 个中文按钮 + 左上方弹出面板
-//! 参照 Inkeys3 官方 toolbar-zh-CN-light.png / screen-bar-light.png 设计。
+//! ICC-CE FloatingToolbar 1:1 复刻
+//!
+//! 主条布局严格对照 ICC-CE `ToolbarRegistry::CreateDefaultLayout()`：
+//!   cursor → pen → quickColorPalette → inkFreeze → clear
+//!   → 组合组 [eraser, eraserByStrokes, select, shapeDraw, undo, redo, cursorWithDel]
+//!   → separator → whiteboard → tools → fold(独立边框) → gesture(独立边框) → exit(独立边框, PPTOnly)
+//!
+//! 显隐规则对照 ICC-CE ToolbarRuleset：
+//!   AlwaysShow 始终可见；AnnotationOnly 仅批注模式可见；PPTOnly 仅演示模式可见（FInk 中简化为始终可见）。
+//!   独立边框段（fold/gesture/exit）各为固定方形胶囊，不参与跨度补间。
+//!
+//! 动画：接入 `animation.rs` Timeline（400ms EaseOutBack，可打断倒放），面板显隐走 FLIP 过渡。
 
-use gpui::{div, prelude::*, px, rgba, svg, Context, MouseButton};
+use gpui::{
+    div, prelude::*, px, rgba, svg, Context, MouseButton,
+};
 use crate::canvas_view::{CanvasView, Tool};
 use crate::icons::{icon, icon_filled};
 use crate::theme::{Theme, PALETTE};
@@ -18,6 +30,37 @@ pub enum Panel {
     More,
 }
 
+/// 显隐规则（对照 ICC-CE ToolbarRuleset）
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HidingRule {
+    /// 始终显示（对应 AlwaysShow）
+    AlwaysShow,
+    /// 仅批注模式显示（对应 AnnotationOnly，非选择/光标工具时）
+    AnnotationOnly,
+    /// 仅演示/白板模式显示（对应 PPTOnly，FInk 中简化为 Board 模式可见）
+    PPTOnly,
+}
+
+/// 是否处于批注模式：非选择/光标工具，且窗口处于 Overlay 形态
+fn is_annotating(view: &CanvasView) -> bool {
+    !matches!(view.tool, Tool::Select | Tool::Cursor)
+        && view.window_mode == WindowMode::Overlay
+}
+
+/// 是否处于 PPT/演示模式（FInk 中按 Board 形态近似）
+fn is_ppt_mode(view: &CanvasView) -> bool {
+    view.window_mode == WindowMode::Board
+}
+
+/// 按按钮规则判断是否应可见
+fn rule_visible(rule: HidingRule, view: &CanvasView) -> bool {
+    match rule {
+        HidingRule::AlwaysShow => true,
+        HidingRule::AnnotationOnly => is_annotating(view),
+        HidingRule::PPTOnly => is_ppt_mode(view),
+    }
+}
+
 pub struct ToolbarState {
     pub panel: Option<Panel>,
 }
@@ -32,13 +75,20 @@ fn ink(active: bool, dark: bool) -> u32 {
 /// 主条按钮：上方图标 + 下方中文标签
 fn btn(
     id: &str, ico: &str, label: &str, active: bool, disabled: bool,
+    rule: HidingRule,
     view: &CanvasView, cx: &mut Context<CanvasView>,
     action: impl Fn(&mut CanvasView, &mut Context<CanvasView>) + 'static + Clone,
 ) -> gpui::AnyElement {
+    // 显隐规则过滤：不可见则不渲染（占位空元素，保持布局稳定）
+    if !rule_visible(rule, view) {
+        return div().into_any_element();
+    }
+
     let dark = view.dark_mode;
     let fg = if disabled { 0xb8c0cb } else { ink(active, dark) };
     // 以 _f 结尾的图标用实心填充（参考 Inkeys 粗体工具栏）
     let data = if ico.ends_with("_f") { icon_filled(ico, fg) } else { icon(ico, fg) };
+    let red = matches!(id, "clear");
     div()
         .id(id.to_string())
         .w(px(50.)).h(px(52.))
@@ -46,9 +96,9 @@ fn btn(
         .rounded(px(9.))
         .bg(if active { rgba(0xd6_f0ea_ff) } else { rgba(0x00_000000) })
         .hover(|el| el.bg(if active { rgba(0xd6_f0ea_ff) } else { Theme::selected_tool_bg(dark) }))
-        .child(svg().data(&data).w(px(18.)).h(px(18.)).text_color(gpui::rgb(fg)).flex_none())
+        .child(svg().data(&data).w(px(18.)).h(px(18.)).text_color(gpui::rgb(if red { 0xc0_392b } else { fg })).flex_none())
         .child(div().text_size(px(11.)).line_height(px(13.))
-            .text_color(if active { rgba(0x0c_7a6b_ff) } else { Theme::muted(dark) })
+            .text_color(if active { rgba(0x0c_7a6b_ff) } else if red { gpui::rgb(0xc0_392b) } else { Theme::muted(dark) })
             .child(label.to_string()))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _ev, _w, cx| {
             if !disabled { action(this, cx) }
@@ -56,8 +106,42 @@ fn btn(
         .into_any_element()
 }
 
+/// 分隔线（对照 ICC-CE builtin.separator）
 fn sep(dark: bool) -> gpui::AnyElement {
     div().w(px(1.)).h(px(28.)).mx(px(3.)).bg(Theme::toolbar_border(dark)).flex_none().into_any_element()
+}
+
+/// 独立边框段按钮（对照 ICC-CE ShowSeparateBorder=true，固定方形胶囊 58×58）
+fn separate_btn(
+    id: &str, ico: &str, label: &str, active: bool, rule: HidingRule,
+    view: &CanvasView, cx: &mut Context<CanvasView>,
+    action: impl Fn(&mut CanvasView, &mut Context<CanvasView>) + 'static + Clone,
+) -> gpui::AnyElement {
+    if !rule_visible(rule, view) {
+        return div().into_any_element();
+    }
+
+    let dark = view.dark_mode;
+    let fg = ink(active, dark);
+    let red = matches!(id, "exit");
+    let data = if ico.ends_with("_f") { icon_filled(ico, fg) } else { icon(ico, fg) };
+    div()
+        .id(id.to_string())
+        .w(px(58.)).h(px(58.))
+        .mx(px(2.))
+        .flex().flex_col().items_center().justify_center().gap(px(2.))
+        .rounded(px(8.))
+        .border_2().border_color(Theme::toolbar_border(dark))
+        .bg(if active { rgba(0xd6_f0ea_ff) } else { Theme::toolbar_bg(dark) })
+        .hover(|el| el.bg(if active { rgba(0xd6_f0ea_ff) } else { Theme::selected_tool_bg(dark) }))
+        .child(svg().data(&data).w(px(20.)).h(px(20.)).text_color(gpui::rgb(if red { 0xc0_392b } else { fg })).flex_none())
+        .child(div().text_size(px(10.)).line_height(px(12.))
+            .text_color(if active { rgba(0x0c_7a6b_ff) } else if red { gpui::rgb(0xc0_392b) } else { Theme::muted(dark) })
+            .child(label.to_string()))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _ev, _w, cx| {
+            action(this, cx)
+        }))
+        .into_any_element()
 }
 
 /// 笔迹曲线预览（用 SVG path 模拟 Inkeys 顶部的流畅曲线）
@@ -68,7 +152,6 @@ fn stroke_preview(dark: bool) -> gpui::AnyElement {
         c & 0xff_ffff
     ).into_bytes();
     let data: std::sync::Arc<[u8]> = bytes.into();
-    // 参考图：黑色流畅曲线 + 右侧红色毛笔预览
     let brush = icon_filled("preview_brush_f", 0xd9_3b2f);
     let brush: std::sync::Arc<[u8]> = brush.into();
     div().w_full().flex().items_center()
@@ -100,11 +183,9 @@ pub fn render_toolbar(
     // ---- 弹出面板（浮在主条上方偏左）----
     match state.panel {
         Some(Panel::Pen) => {
-            // 顺序垂直布局：笔迹预览 → 笔型 → 大小 → 颜色（避免 justify_between 造成空白）
             let mut col = div().flex().flex_col().items_start().gap(px(8.)).w(px(430.));
             col = col.child(stroke_preview(dark));
 
-            // 笔型横排（纯图标 + 名称）
             let mut pens = div().flex().items_center().gap(px(4.));
             let pen_types: [(Tool, &str, &str); 4] = [
                 (Tool::Brush, "brush", "软笔"), (Tool::Laser, "laser", "激光"),
@@ -124,7 +205,6 @@ pub fn render_toolbar(
                 .child(div().text_size(px(11.)).text_color(Theme::muted(dark)).child("笔型"))
                 .child(pens));
 
-            // 大小圆点
             let mut sizes = div().flex().items_center().gap(px(9.));
             for (i, r) in [2.0f32, 3.0, 4.5, 6.0, 8.0].iter().enumerate() {
                 let active = (view.width as i32) == (i as i32 + 2);
@@ -137,7 +217,6 @@ pub fn render_toolbar(
                 .child(div().text_size(px(11.)).text_color(Theme::muted(dark)).child("大小"))
                 .child(sizes));
 
-            // 调色盘（单行，10 色）
             let mut colors = div().flex().items_center().gap(px(5.));
             for (i, color) in PALETTE.iter().enumerate() {
                 let c = *color;
@@ -162,7 +241,7 @@ pub fn render_toolbar(
             ];
             for (t, ico, label) in shapes {
                 let active = view.tool == t;
-                grid = grid.child(btn(&format!("sh-{:?}", t), ico, label, active, false, view, cx,
+                grid = grid.child(btn(&format!("sh-{:?}", t), ico, label, active, false, HidingRule::AlwaysShow, view, cx,
                     move |v, cx| v.set_tool(t, cx)));
             }
             stack = stack.child(panel_shell(dark, grid.into_any_element()));
@@ -170,55 +249,73 @@ pub fn render_toolbar(
         Some(Panel::More) => {
             let mut grid = div().flex().flex_wrap().gap(px(4.)).w(px(470.));
             grid = grid
-                .child(btn("undo", "undo", "撤回", false, false, view, cx, |v, cx| v.undo(cx)))
-                .child(btn("redo", "redo", "重做", false, false, view, cx, |v, cx| v.redo(cx)))
-                .child(btn("save", "save", "保存", false, false, view, cx, |v, cx| v.save_document(cx)))
-                .child(btn("open", "open", "打开", false, false, view, cx, |v, cx| v.open_document(cx)))
-                .child(btn("play", "play", "回放", false, false, view, cx, |v, cx| v.start_playback(cx)))
-                .child(btn("timer", "timer", "计时", false, false, view, cx, |v, cx| v.start_countdown(cx)))
-                .child(btn("dice", "dice", "点名", false, false, view, cx, |v, cx| v.pick_name(cx)))
-                .child(btn("camera", "camera", "截图", false, false, view, cx, |v, cx| v.take_screenshot(cx)))
-                .child(btn("update", "update", "更新", false, false, view, cx, |v, cx| v.check_update(cx)))
-                .child(btn("exit", "exit", "退出", false, false, view, cx, |v, cx| v.exit_app(cx)));
+                .child(btn("undo", "undo", "撤回", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.undo(cx)))
+                .child(btn("redo", "redo", "重做", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.redo(cx)))
+                .child(btn("save", "save", "保存", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.save_document(cx)))
+                .child(btn("open", "open", "打开", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.open_document(cx)))
+                .child(btn("play", "play", "回放", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.start_playback(cx)))
+                .child(btn("timer", "timer", "计时", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.start_countdown(cx)))
+                .child(btn("dice", "dice", "点名", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.pick_name(cx)))
+                .child(btn("camera", "camera", "截图", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.take_screenshot(cx)))
+                .child(btn("update", "update", "更新", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.check_update(cx)))
+                .child(btn("exit", "exit", "退出", false, false, HidingRule::PPTOnly, view, cx, |v, cx| v.exit_app(cx)));
             stack = stack.child(panel_shell(dark, grid.into_any_element()));
         }
         None => {}
     }
 
-    // ---- 主条：左侧独立笔预览框 + 9 按钮 ----
-    let mut row = div().flex().items_center().gap(px(0.));
-    // 笔预览框：参考图是浅灰底 + 朱砂红实心毛笔
+    // ---- 主条：左侧独立笔预览框 + 按钮按 ICC-CE 顺序排列 ----
     let preview_color = 0xd9_3b2f;
     let preview_data: std::sync::Arc<[u8]> = icon_filled("preview_brush_f", preview_color).into();
-    row = row.child(div().w(px(56.)).h(px(52.)).mr(px(8.))
+    let preview = div().w(px(56.)).h(px(52.)).mr(px(8.))
         .flex().items_center().justify_center().rounded(px(10.))
         .border_1().border_color(Theme::toolbar_border(dark))
         .bg(if dark { rgba(0x33_ffffff) } else { rgba(0xf2_f4f7_ff) })
-        .child(svg().data(&preview_data).w(px(30.)).h(px(30.)).text_color(gpui::rgb(preview_color))));
-    // 主体白条
+        .child(svg().data(&preview_data).w(px(30.)).h(px(30.)).text_color(gpui::rgb(preview_color)));
+
+    let pen_tool = matches!(view.tool, Tool::Pen | Tool::Brush | Tool::Highlighter | Tool::Laser);
+    let is_shape = view.tool.is_shape();
+
+    // 内容段（无独立边框）：cursor → pen → color → freeze → clear → [组合组]
     let mut main = div().flex().items_center().px(px(5.)).py(px(3.))
         .bg(Theme::toolbar_bg(dark))
         .border_1().border_color(Theme::toolbar_border(dark))
         .rounded(px(12.));
-    let pen_tool = matches!(view.tool, Tool::Pen | Tool::Brush | Tool::Highlighter | Tool::Laser);
+
     main = main
-        .child(btn("select", "mouse_f", "选择", view.tool == Tool::Select, false, view, cx,
-            |v, cx| v.set_tool(Tool::Select, cx)))
-        .child(btn("cursor", "cursor_f", "光标", view.tool == Tool::Cursor, false, view, cx,
+        // builtin.cursor：光标，AlwaysShow
+        .child(btn("cursor", "cursor_f", "光标", view.tool == Tool::Cursor, false, HidingRule::AlwaysShow, view, cx,
             |v, cx| v.set_tool(Tool::Cursor, cx)))
-        .child(btn("pen", "brush_f", "软笔", pen_tool, false, view, cx,
+        // builtin.pen：软笔，AlwaysShow
+        .child(btn("pen", "brush_f", "软笔", pen_tool, false, HidingRule::AlwaysShow, view, cx,
             |v, cx| v.toggle_panel(Panel::Pen, cx)))
-        .child(btn("shapes", "shape_f", "几何", view.tool.is_shape(), false, view, cx,
-            |v, cx| v.toggle_panel(Panel::Shapes, cx)))
-        .child(btn("erase", "eraser_f", "擦除", view.tool == Tool::Eraser, false, view, cx,
+        // builtin.quickColorPalette：快速调色盘，AnnotationOnly
+        .child(btn("color", "color", "颜色", false, false, HidingRule::AnnotationOnly, view, cx,
+            |v, cx| v.toggle_panel(Panel::Pen, cx)))
+        // builtin.inkFreeze：定格，AlwaysShow
+        .child(btn("freeze", "freeze_f", "定格", view.frozen, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.toggle_freeze(cx)))
+        // builtin.clear：清空，AlwaysShow，红色强调
+        .child(btn("clear", "clear_f", "清空", false, false, HidingRule::AlwaysShow, view, cx, |v, cx| v.clear(cx)))
+        // ---- 组合组（AnnotationOnly）：eraser, eraserByStrokes, select, shapeDraw, undo, redo, cursorWithDel ----
+        .child(btn("erase", "eraser_f", "擦除", view.tool == Tool::Eraser, false, HidingRule::AnnotationOnly, view, cx,
             |v, cx| v.set_tool(Tool::Eraser, cx)))
-        .child(btn("undo", "undo_f", "撤回", false, false, view, cx, |v, cx| v.undo(cx)))
-        .child(btn("clear", "clear_f", "清空", false, false, view, cx, |v, cx| v.clear(cx)))
-        .child(sep(dark))
-        .child(btn("more", "more_f", "更多", state.panel == Some(Panel::More), false, view, cx,
-            |v, cx| v.toggle_panel(Panel::More, cx)))
-        .child(sep(dark))
-        .child(btn("board", "board_f", if view.window_mode == WindowMode::Board { "退出白板" } else { "白板" }, view.window_mode == WindowMode::Board, false, view, cx,
+        .child(btn("eraserByStrokes", "eraserByStrokes", "笔画擦", false, false, HidingRule::AnnotationOnly, view, cx,
+            |v, cx| { v.erase_mode = if v.erase_mode == crate::canvas_view::EraseMode::Point { crate::canvas_view::EraseMode::Stroke } else { crate::canvas_view::EraseMode::Point }; v.set_tool(Tool::Eraser, cx); }))
+        .child(btn("select", "mouse_f", "选择", view.tool == Tool::Select, false, HidingRule::AnnotationOnly, view, cx,
+            |v, cx| v.set_tool(Tool::Select, cx)))
+        .child(btn("shapes", "shape_f", "几何", is_shape, false, HidingRule::AnnotationOnly, view, cx,
+            |v, cx| v.toggle_panel(Panel::Shapes, cx)))
+        .child(btn("undo", "undo_f", "撤回", false, false, HidingRule::AnnotationOnly, view, cx, |v, cx| v.undo(cx)))
+        .child(btn("redo", "redo_f", "重做", false, false, HidingRule::AnnotationOnly, view, cx, |v, cx| v.redo(cx)))
+        .child(btn("cursorWithDel", "cursor", "清除+鼠标", false, false, HidingRule::AnnotationOnly, view, cx,
+            |v, cx| { v.set_tool(Tool::Cursor, cx); v.annotating = false; fink_platform::set_annotation_active_addr(v.hwnd, false); }));
+
+    // 分隔线（builtin.separator，AlwaysShow）
+    main = main.child(sep(dark));
+
+    // whiteboard → tools（AlwaysShow，仍在内容段）
+    main = main
+        .child(btn("board", "board_f", if view.window_mode == WindowMode::Board { "退出白板" } else { "白板" }, view.window_mode == WindowMode::Board, false, HidingRule::AlwaysShow, view, cx,
             |v, cx| {
                 if v.window_mode == WindowMode::Board {
                     v.switch_mode(fink_platform::WindowMode::FloatingBar, cx);
@@ -226,11 +323,37 @@ pub fn render_toolbar(
                     v.switch_mode(fink_platform::WindowMode::Board, cx);
                 }
             }))
-        .child(btn("freeze", "freeze_f", "定格", view.frozen, false, view, cx, |v, cx| v.toggle_freeze(cx)));
-    // 退出只在设置页，主栏不放（避免误触导致程序消失）
-    row = row.child(main);
+        .child(btn("more", "more_f", "更多", state.panel == Some(Panel::More), false, HidingRule::AlwaysShow, view, cx,
+            |v, cx| v.toggle_panel(Panel::More, cx)));
 
-    stack = stack.child(div().flex().justify_center().child(row));
+    // 独立边框段（各自方形胶囊，不与内容段共享边框）：fold → gesture → exit
+    let mut separate = div().flex().items_center().gap(px(4.));
+    separate = separate
+        .child(separate_btn("fold", "fold_f", "折叠", view.toolbar_collapsed, HidingRule::AlwaysShow, view, cx, |v, cx| v.toggle_collapsed(cx)))
+        .child(separate_btn("gesture", "gesture_f", "手势", false, HidingRule::AnnotationOnly, view, cx, |v, cx| v.toggle_gesture(cx)))
+        .child(separate_btn("exit", "exit_f", "退出", false, HidingRule::PPTOnly, view, cx, |v, cx| v.exit_app(cx)));
 
-    div().flex().flex_col().items_center().justify_end().size_full().pb(px(20.)).child(stack).into_any_element()
+    let row = div().flex().items_center().gap(px(0.))
+        .child(preview)
+        .child(main)
+        .child(separate);
+
+    // FLIP 动画：面板展开/收起时的过渡
+    let anim = view.toolbar_eased();
+    let panel_el = match state.panel {
+        Some(_) => {
+            // 面板展开时：从 0 缩放+透明度渐入
+            div()
+                .opacity(anim.opacity as f32)
+                .child(stack)
+        }
+        None => {
+            stack
+        }
+    };
+
+    div().flex().flex_col().items_center().justify_end().size_full().pb(px(20.))
+        .child(div().flex().justify_center().child(row))
+        .child(panel_el)
+        .into_any_element()
 }

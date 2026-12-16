@@ -15,7 +15,7 @@
 
 全部自研，不依赖任何第三方闭源墨迹组件（详见 `docs/背景与决策.md`）。
 
-## 现状（1.3.3，持续开发中）
+## 现状（1.3.4，持续开发中）
 
 应用图标：`assets/fink.ico`（Fi 连笔书法字 + nk，半透明墨底，朱砂笔锋），生成脚本 `scripts/make_icon.py`，已嵌入 exe 与官网。
 
@@ -66,7 +66,7 @@
 ## 打包与下载
 
 ```bat
-python scripts\package.py 1.3.3
+python scripts\package.py 1.3.4
 ```
 
 本机安装 Inno Setup 6 时同时生成绿色版 zip 与 Setup.exe；否则只生成绿色版。产物在 `E:\FInk\packages\`。发布到 GitHub Release 后，下载页 `web/download.html` 的 `RELEASE.published` 才置为 true（避免死链）。
