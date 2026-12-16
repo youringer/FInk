@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """枫墨 FInk 打包脚本（产物全部落在 E 盘）
-用法: python scripts/package.py 1.3.4
+用法: python scripts/package.py 1.3.5
 生成绿色版 zip；若本机装有 Inno Setup 6 则额外调用 ISCC 生成 Setup.exe。
 """
 import os
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = sys.argv[1] if len(sys.argv) > 1 else "1.3.4"
+VERSION = sys.argv[1] if len(sys.argv) > 1 else "1.3.5"
 RELEASE_PROFILE = "--release" in sys.argv
 PROFILE = "release" if RELEASE_PROFILE else "debug"
 

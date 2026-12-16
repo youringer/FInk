@@ -29,10 +29,10 @@ use fink_ink::{
     StrokePoint, StrokeStyle,
 };
 use fink_render::{stroke_to_paths, style_opacity};
-use fink_platform::{Gesture, GestureConfig, GestureRecognizer, PointerReceiver};
+use fink_platform::{Gesture, GestureConfig, GestureRecognizer, PointerReceiver, ppt::RotPptController};
 use fink_scene::{
     encode_gif, fade_alpha, AppSettings, CanvasDoc, CountdownTimer, IndexedFrame,
-    InkDocument, NamePicker, ViewTransform,
+    InkDocument, NamePicker, PptLink, SlideInfo, ViewTransform,
 };
 
 use crate::theme::{Theme, PALETTE};
@@ -185,6 +185,14 @@ pub struct CanvasView {
     pub window_mode: fink_platform::WindowMode,
     /// 是否处于批注模式（覆盖层接收笔/触摸）
     pub annotating: bool,
+    /// PPT 联动控制器（ROT 模式，查找已运行的 PowerPoint）
+    pub ppt_controller: Option<RotPptController>,
+    /// PPT 联动状态机
+    pub ppt_link: PptLink<RotPptController>,
+    /// 是否在 PPT 放映模式下（用于显隐 PPTOnly 工具栏按钮）
+    pub ppt_active: bool,
+    /// 上次 PPT 轮询时刻（毫秒），用于限制联动检测频率
+    last_ppt_poll_ms: f64,
     /// 是否显示设置面板
     pub show_settings: bool,
     /// 设置面板绑定的配置副本
@@ -290,6 +298,10 @@ impl CanvasView {
             last_exhibit_refresh: 0.0,
             last_blocker_check: 0.0,
             tray: None,
+            ppt_controller: None,
+            ppt_link: PptLink::new(RotPptController::new().unwrap_or_default()),
+            ppt_active: false,
+            last_ppt_poll_ms: 0.0,
         };
         // 启动时恢复：静默加载上次设置与文档（AppSettings.restore_on_start）
         if let Ok(s) = AppSettings::load(&AppSettings::config_path()) {
@@ -600,6 +612,20 @@ impl CanvasView {
         }
         if !self.countdown.is_running() {
             self.countdown_announced = false;
+        }
+        // PPT 联动轮询（每 1 秒检测一次运行中的 PowerPoint/WPS，低频不影响书写）
+        if self.last_ppt_poll_ms == 0.0 {
+            self.last_ppt_poll_ms = Self::now_ms();
+        }
+        let now_ms = Self::now_ms();
+        if now_ms - self.last_ppt_poll_ms >= 1000.0 {
+            self.last_ppt_poll_ms = now_ms;
+            if let Ok(()) = self.ppt_link.poll() {
+                self.ppt_active = matches!(self.ppt_link.state(), fink_scene::ppt::LinkState::Linked(_));
+                if let fink_scene::ppt::LinkState::Lost = self.ppt_link.state() {
+                    self.status = "PPT 联动已断开".to_string();
+                }
+            }
         }
         if self.pointer_rx.is_none() {
             return;
@@ -1036,6 +1062,26 @@ impl CanvasView {
     /// 切换工具栏收起/展开（对应 ICC-CE builtin.fold，独立边框段）
     pub fn toggle_collapsed(&mut self, cx: &mut Context<Self>) {
         self.toggle_toolbar(cx);
+    }
+
+    /// PPT 下一页（对应 ICC-CE PPT 联动翻页）
+    pub fn ppt_next(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = self.ppt_link.next() {
+            self.status = format!("PPT 下一页失败：{}", e);
+        } else if let fink_scene::ppt::LinkState::Linked(info) = self.ppt_link.state() {
+            self.status = format!("PPT 第 {} / {} 页", info.index + 1, info.total);
+        }
+        cx.notify();
+    }
+
+    /// PPT 上一页
+    pub fn ppt_prev(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = self.ppt_link.prev() {
+            self.status = format!("PPT 上一页失败：{}", e);
+        } else if let fink_scene::ppt::LinkState::Linked(info) = self.ppt_link.state() {
+            self.status = format!("PPT 第 {} / {} 页", info.index + 1, info.total);
+        }
+        cx.notify();
     }
 
     /// 切换手势模式（对应 ICC-CE builtin.gesture，独立边框段）

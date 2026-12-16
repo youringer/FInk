@@ -47,9 +47,9 @@ fn is_annotating(view: &CanvasView) -> bool {
         && view.window_mode == WindowMode::Overlay
 }
 
-/// 是否处于 PPT/演示模式（FInk 中按 Board 形态近似）
+/// 是否处于 PPT/演示模式（与运行中的 PowerPoint/WPS 联动时有幻灯片在放映）
 fn is_ppt_mode(view: &CanvasView) -> bool {
-    view.window_mode == WindowMode::Board
+    view.ppt_active
 }
 
 /// 按按钮规则判断是否应可见
@@ -324,7 +324,12 @@ pub fn render_toolbar(
                 }
             }))
         .child(btn("more", "more_f", "更多", state.panel == Some(Panel::More), false, HidingRule::AlwaysShow, view, cx,
-            |v, cx| v.toggle_panel(Panel::More, cx)));
+            |v, cx| v.toggle_panel(Panel::More, cx)))
+        // PPT 联动翻页：仅在与 PowerPoint/WPS 联动且处于放映模式时可见（PPTOnly）
+        .child(btn("ppt-prev", "ppt_prev_f", "上一页", false, false, HidingRule::PPTOnly, view, cx,
+            |v, cx| v.ppt_prev(cx)))
+        .child(btn("ppt-next", "ppt_next_f", "下一页", false, false, HidingRule::PPTOnly, view, cx,
+            |v, cx| v.ppt_next(cx)));
 
     // 独立边框段（各自方形胶囊，不与内容段共享边框）：fold → gesture → exit
     let mut separate = div().flex().items_center().gap(px(4.));

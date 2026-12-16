@@ -16,6 +16,7 @@ pub mod blocker;
 pub mod logging;
 pub mod single_instance;
 pub mod tray;
+pub mod ppt;
 
 /// 当前 UNIX 毫秒（供日志与时间戳用）
 pub fn now_ms_u64() -> u64 {

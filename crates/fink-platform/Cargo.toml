@@ -7,8 +7,10 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 tracing.workspace = true
+fink-scene = { path = "../fink-scene" }
 winapi = { version = "0.3", features = [
     "winuser", "winnt", "windef", "minwindef", "handleapi",
     "libloaderapi", "processthreadsapi", "winerror", "std", "commctrl", "securitybaseapi",
     "wingdi", "shellapi", "synchapi", "errhandlingapi",
+    "ole2", "oleauto", "rpc", "combaseapi",
 ] }
