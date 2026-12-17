@@ -1629,6 +1629,27 @@ impl CanvasView {
         cx.notify();
     }
 
+    /// 截图选择器：设置选区旋转角度（弧度）
+    pub fn set_selector_rotation(&mut self, angle: f32, cx: &mut Context<Self>) {
+        self.screenshot_selector.rotation = angle;
+        self.status = format!("选区旋转：{:.1}°", angle.to_degrees());
+        cx.notify();
+    }
+
+    /// 截图选择器：相对旋转选区（弧度增量，正为顺时针）
+    pub fn rotate_selector(&mut self, delta: f32, cx: &mut Context<Self>) {
+        self.screenshot_selector.rotation += delta;
+        self.status = format!("选区旋转：{:.1}°", self.screenshot_selector.rotation.to_degrees());
+        cx.notify();
+    }
+
+    /// 截图选择器：重置旋转为 0
+    pub fn reset_selector_rotation(&mut self, cx: &mut Context<Self>) {
+        self.screenshot_selector.rotation = 0.0;
+        self.status = "选区旋转：已重置".to_string();
+        cx.notify();
+    }
+
     /// 截图选择器：切换矩形/手绘模式
     pub fn screenshot_toggle_mode(&mut self) {
         self.screenshot_selector.is_freehand = !self.screenshot_selector.is_freehand;
