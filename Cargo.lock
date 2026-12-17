@@ -1239,7 +1239,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fink-app"
-version = "1.3.6"
+version = "1.3.19"
 dependencies = [
  "anyhow",
  "fink-platform",
@@ -1253,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "fink-ink"
-version = "1.3.6"
+version = "1.3.19"
 dependencies = [
  "serde",
  "smallvec",
@@ -1261,7 +1261,7 @@ dependencies = [
 
 [[package]]
 name = "fink-platform"
-version = "1.3.6"
+version = "1.3.19"
 dependencies = [
  "anyhow",
  "fink-scene",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "fink-render"
-version = "1.3.6"
+version = "1.3.19"
 dependencies = [
  "anyhow",
  "fink-ink",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "fink-scene"
-version = "1.3.6"
+version = "1.3.19"
 dependencies = [
  "anyhow",
  "fink-ink",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "fink-ui"
-version = "1.3.6"
+version = "1.3.19"
 dependencies = [
  "anyhow",
  "fink-ink",
@@ -1317,12 +1317,15 @@ dependencies = [
  "fink-scene",
  "fink-updater",
  "gpui-pre",
+ "serde",
+ "serde_json",
  "tracing",
+ "winapi",
 ]
 
 [[package]]
 name = "fink-updater"
-version = "1.3.6"
+version = "1.3.19"
 dependencies = [
  "anyhow",
  "hex",

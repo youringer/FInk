@@ -61,6 +61,27 @@ pub const ICONS: &[(&str, &str)] = &[
     ("eraserByStrokes", "m7 21-4-4a2 2 0 0 1 0-2.8L14 3.2a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8L11 21z M17 14l-4 4 M17 18l-4-4"),
     // 手势：三指拍击/多指手势（对应 ICC-CE builtin.gesture）
     ("gesture",  "M10 22h4c-2.49 0-4.5-2.01-4.5-4.5S13.49 13 16 13s4.5 2.01 4.5 4.5H22"),
+    // 向上箭头（用于倒计时/点名等数值增加）
+    ("chevron_up", "M19 12l-6-6-6 6"),
+    // 向下箭头（用于倒计时/点名等数值减少）
+    ("chevron_down", "M5 12l6 6 6-6"),
+
+    // 音量：静音（扬声器 + X，对应 ICC-CE PPTQuickPanel 静音图标）
+    ("volume_off", "M11 5L6 9v6l5-4z M10 2a9 9 0 1 1-9 9 9 9 0 0 1 9-9z M22 22l-5 -5 M17 22l5 -5"),
+    // 音量：低（扬声器 + 一条声波线）
+    ("volume_low", "M11 5L6 9v6l5-4z M10 2a9 9 0 1 1-9 9 9 9 0 0 1 9-9z M15.54 8.46a5 5 0 0 1 0 7.07"),
+    // 音量：高（扬声器 + 两条声波线）
+    ("volume_high", "M11 5L6 9v6l5-4z M10 2a9 9 0 1 1-9 9 9 9 0 0 1 9-9z M15.54 8.46a5 5 0 0 1 0 7.07 M19.07 4.93a10 10 0 0 1 0 14.14"),
+    // 放大镜（对应 ICC-CE PPTQuickPanel 放大镜联动）
+    ("magnifier", "M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0z"),
+    // 图片（对应 ICC-CE PPTQuickPanel 插入图片）
+    ("image", "M4 16l4.586-4.586a2 2 0 0 1 2.828 0L16 16m-2-2l1.586-1.586a2 2 0 0 1 2.828 0L20 14m-6-6h.01M6 20h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z"),
+    // 全屏（对应 ICC-CE ScreenshotSelectorWindow 全屏截图）
+    ("screen_full", "M8 3H5a2 2 0 0 0-2 2v3M21 3h-3a2 2 0 0 0-2 2v3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"),
+    // 向左箭头（面板展开/折叠箭头）
+    ("chevron_left", "M15 18l-6-6 6-6"),
+    // PPT 图片关联（对应 ICC-CE PPTQuickPanel 图片关联）
+    ("ppt_image", "M12 3L1 9l11 6 9-4.91L13 3z M12 3v7.2l4.33 2.5L19.5 9l-6.5-5L12 3z"),
 
     // 快速调色盘：调色盘 + 颜色球（对应 ICC-CE builtin.quickColorPalette）
     ("quickColorPalette", "M3 3v18h18V3H3z M7 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z M12 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z M17 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"),
@@ -74,9 +95,7 @@ pub const ICONS: &[(&str, &str)] = &[
     // 清除+鼠标：鼠标箭头 + 删除符号（对应 ICC-CE builtin.cursorWithDel）
     ("cursorWithDel", "M4 2.5 L4 20 L8.7 15.6 L12.1 22.3 L15.6 20.6 L12.2 14 L19.8 13.2 Z M13 5l2 2-2 2"),
 ];
-
-/// 实心图标集（参考 Inkeys 工具栏：粗体填充图标，视觉分量足）。
-/// 路径本身就是闭合实心形状，配合 fill=color 渲染。
+// 路径本身就是闭合实心形状，配合 fill=color 渲染。
 pub const SOLID_ICONS: &[(&str, &str)] = &[
     // 选择：实心鼠标箭头
     ("mouse_f", "M4 2.5 L4 20 L8.7 15.6 L12.1 22.3 L15.6 20.6 L12.2 14 L19.8 13.2 Z"),

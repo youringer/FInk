@@ -70,3 +70,27 @@ jobs:
         with:
           name: fink-${{ env.FINK_VERSION }}-x64
           path: dist/FInk-${{ env.FINK_VERSION }}-x64.zip
+
+      - name: 创建或更新 GitHub Release
+        run: |
+          TAG="v${{ env.FINK_VERSION }}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "FInk ${{ env.FINK_VERSION }}" \
+              --notes "自动构建发布（来自 main 分支）\n\n版本：${{ env.FINK_VERSION }}" \
+              --repo "${{ github.repository }}" \
+              --generate-notes
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 上传 Release 资产（zip + exe）
+        run: |
+          TAG="v${{ env.FINK_VERSION }}"
+          gh release upload "$TAG" \
+            dist/FInk-${{ env.FINK_VERSION }}-x64.zip \
+            dist/FInk-${{ env.FINK_VERSION }}-x64/FInk.exe \
+            --repo "${{ github.repository }}" \
+            --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

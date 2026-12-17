@@ -15,7 +15,7 @@
 
 全部自研，不依赖任何第三方闭源墨迹组件（详见 `docs/背景与决策.md`）。
 
-## 现状（1.3.6，持续开发中）
+## 现状（1.3.19，持续开发中）
 
 应用图标：`assets/fink.ico`（Fi 连笔书法字 + nk，半透明墨底，朱砂笔锋），生成脚本 `scripts/make_icon.py`，已嵌入 exe 与官网。
 
@@ -29,12 +29,18 @@
 
 已实现：
 - `fink-ink` 笔迹引擎内核：采样、去噪平滑（Chaikin + Catmull-Rom）、压感与速度笔锋、墨迹预测、直线拉直、形状识别（矩形/三角/圆/椭圆）、点擦与笔画擦、笔速橡皮、几何工具集（直线/箭头/虚线/平行线/矩形/圆/椭圆/坐标系）、**手写美化与端点吸附、同心圆/相切圆/球截面生成**。**29 项单测通过**。
-- `fink-platform` Win32 输入层：`WM_POINTER` 捕获压感/倾斜/多指、超级置顶、鼠标穿透、全局热键、UIA 超级置顶诊断与回退、**多指手势识别（缩放/平移/旋转、双指撤销、三指重做、掌压屏蔽、仅笔书写）**、**GDI 屏幕截图**。**8 项单测通过**。
+- `fink-platform` Win32 输入层：`WM_POINTER` 捕获压感/倾斜/多指、超级置顶、鼠标穿透、全局热键、UIA 超级置顶诊断与回退、**多指手势识别（缩放/平移/旋转、双指撤销、三指重做、掌压屏蔽、仅笔书写）**、**掌压质心检测（手掌擦）**、**GDI 屏幕截图**。**9 项单测通过**。
 - `fink-render` 渲染桥接：笔迹几何 → GPUI 描边路径，压感线宽与荧光/激光透明度。
 - `fink-ui` GPUI 界面：自绘画布（canvas 原语 + PathBuilder）、工具栏（笔/几何/橡皮/多页/视图/存盘/教学）、调色盘、撤销/重做/清屏、深浅色主题、**无限画布（多页 + 背景网格 + 视图变换）、墨迹存盘/回放、橡皮模式、激光淡出、倒计时/点名/截图**。
 - `fink-scene` 场景层：墨迹 JSON 存盘与回放、PPT 联动抽象（COM/ROT/Agent）、**教学工具内核、插件 SDK（清单/索引/事件派发）、联动抽象（ClassIsland/NamePicker/WebDAV/PPT Agent）、视频展台状态机**。**22 项单测通过**。
 - `fink-updater` 自更新系统：清单解析、多加速源（官方 CDN / v4 / gh-proxy / 直连）自动择优与回退、SHA-256 校验。**7 项单测通过**。
 - 官网与文档站：`web/`（首页 / 下载页多源检测 / 7 页文档），域名 `fink.148368.xyz` 已上线，Cloudflare 部署配置见 `web/DEPLOY.md`。
+
+1.3.10 新增（端口 ICC-CE Controls）：按 ICC-CE InkCanvas.Controls 逐控件端口 BoardToolbarButton、ColorPickerButton、CopyButton、GeometryButton、LabeledSettingsCard、LabeledToggleSwitch、PenColorButton、QuickPanelButton、ToolMenuButton、ToolbarImageButton、SidePanelToggle；全部通过 `cargo check --workspace` 编译通过。
+
+1.3.8 新增（inkeys 动效与流畅）：动效内核扩展出**可打断弹簧 Spring**与**动态光影 GlowPulse**原语；弹出面板（笔/几何/更多/调色）与设置面板接入 **EaseOutBack 回弹 + 正弦透明度**（展开过冲回弹、关闭倒放可见、中途打断不跳变）；工具栏所有按钮接入**按压光影反馈**（按下瞬间朝白色/朱砂插值高亮，140ms 自然淡出）。9 项动效单测通过。
+
+1.3.7 新增：移除 GPUI 顶部标题栏（纯全屏画布，命中坐标与视觉完全一致）；补齐 ICC-CE 标志性功能——**手掌擦**（手指并拢贴屏即大橡皮，沿掌压质心按区域擦除，可在「更多」面板开关）与**墨迹克隆**（一键把当前页笔迹克隆为新页）；修复设置面板全部 35+ 页面编译问题；提供智教联盟宣传稿（`docs/智教联盟宣传.md`）。
 
 1.3.0 新增：全局热键（组合解析/自定义，6 项单测）、完整设置面板（JSON 持久化、启动恢复、自动保存，4 项单测）、时间胶囊 GIF 导出（自研 GIF89a/LZW 编码器，4 项单测）、展台输入抽象（屏幕区域抓帧/裁剪，3 项单测）。
 

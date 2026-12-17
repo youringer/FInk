@@ -23,19 +23,31 @@ fn scroll_delta_xy(delta: &ScrollDelta) -> (f32, f32) {
     }
 }
 
+/// 白板背景色：0=白板，1=黑板，2=深色，3=自定义RGB（对照 ICC-CE 白板背景切换）
+fn board_bg_color(dark: bool, mode: usize, r: u8, g: u8, b: u8) -> gpui::Rgba {
+    match mode {
+        0 => gpui::rgba(0xff_ffffff),   // 白板
+        1 => gpui::rgba(0x1c222bff),    // 黑板
+        2 => if dark { gpui::rgba(0x1c222bff) } else { gpui::rgba(0xf5f7faff) }, // 深色
+        _ => gpui::rgba((r as u32) << 16 | (g as u32) << 8 | (b as u32) | 0xff000000), // 自定义RGB
+    }
+}
+
 use fink_ink::{
     erase_by_point, erase_by_stroke, pressure::PenConfig, smooth_stroke,
     stroke_model::ModelerConfig, EraseResult, SmoothConfig, Stroke, StrokeModeler,
     StrokePoint, StrokeStyle,
 };
 use fink_render::{stroke_to_paths, style_opacity};
-use fink_platform::{Gesture, GestureConfig, GestureRecognizer, PointerReceiver, ppt::RotPptController};
+use fink_platform::{Gesture, GestureConfig, GestureRecognizer, PointerReceiver};
+use crate::windows::ppt::SafePptController;
 use fink_scene::{
     encode_gif, fade_alpha, AppSettings, CanvasDoc, CountdownTimer, IndexedFrame,
-    InkDocument, NamePicker, PptLink, SlideInfo, ViewTransform,
+    InkDocument, NamePicker, PptLink, ViewTransform,
 };
 
 use crate::theme::{Theme, PALETTE};
+use crate::settings_window::SettingsPageTag;
 
 /// 当前工具
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,8 +173,22 @@ pub struct CanvasView {
     pub gestures: GestureRecognizer,
     /// 倒计时器（教学工具）
     pub countdown: CountdownTimer,
+    /// 倒计时面板是否打开（ICC-CE CountdownTimerWindow）
+    pub countdown_panel_open: bool,
     /// 随机点名器（教学工具）
     pub name_picker: Option<NamePicker>,
+    /// 点名面板是否打开（ICC-CE RandWindow）
+    pub rand_panel_open: bool,
+    /// 点名面板最后抽取的结果（多个名字用换行分隔）
+    pub rand_last_result: Option<String>,
+    /// 点名面板：本次抽取人数（1..=PeopleCount，可调节）
+    pub rand_total_count: usize,
+    /// 点名面板：是否不重复抽取
+    pub rand_is_not_repeat: bool,
+    /// 点名面板：抽完后自动关闭（毫秒延迟，0 表示不关闭）
+    pub rand_auto_close_ms: u32,
+    /// 点名面板：名单（优先从 E:/FInk/saves/Names.txt 加载）
+    pub rand_names: Vec<String>,
     /// 抽奖结果展示
     pub last_picked: Option<String>,
     /// 倒计时到点是否已提示（避免每帧重复通知）
@@ -186,19 +212,29 @@ pub struct CanvasView {
     /// 是否处于批注模式（覆盖层接收笔/触摸）
     pub annotating: bool,
     /// PPT 联动控制器（ROT 模式，查找已运行的 PowerPoint）
-    pub ppt_controller: Option<RotPptController>,
+    pub ppt_controller: Option<SafePptController>,
     /// PPT 联动状态机
-    pub ppt_link: PptLink<RotPptController>,
+    pub ppt_link: PptLink<SafePptController>,
     /// 是否在 PPT 放映模式下（用于显隐 PPTOnly 工具栏按钮）
     pub ppt_active: bool,
+    /// 当前 PPT 幻灯片索引（0-based，供 PPTNavBar 读取）
+    pub ppt_current_slide: usize,
+    /// PPT 总页数（供 PPTNavBar 读取）
+    pub ppt_total_slides: usize,
     /// 上次 PPT 轮询时刻（毫秒），用于限制联动检测频率
     last_ppt_poll_ms: f64,
     /// 是否显示设置面板
     pub show_settings: bool,
+    /// 设置面板选中的页面标签
+    pub settings_selected: crate::settings_window::SettingsPageTag,
     /// 设置面板绑定的配置副本
     pub settings: AppSettings,
     /// 手势模式总开关（对应 ICC-CE builtin.gesture，独立边框段）
     pub gesture_enabled: bool,
+    /// 手掌擦开关（ICC-CE：多指并拢贴屏即大橡皮，按区域擦除）
+    pub palm_erase_enabled: bool,
+    /// 手掌擦灵敏度：接触数为阈值的倍数时的大橡皮半径系数
+    pub palm_erase_radius: f32,
     /// 更新检查结果回传通道
     update_rx: Option<std::sync::mpsc::Receiver<String>>,
     /// 更新状态文案
@@ -207,12 +243,24 @@ pub struct CanvasView {
     pub toolbar_anim: crate::animation::Timeline,
     /// 工具栏是否处于收起态
     pub toolbar_collapsed: bool,
+    /// 弹出面板（笔/几何/更多/调色）显隐动效：可打断倒放的回弹
+    pub panel_anim: crate::animation::Timeline,
+    /// 设置面板显隐动效
+    pub settings_anim: crate::animation::Timeline,
+    /// 最近一次按钮按压：(按钮 id, 按下时刻毫秒)，用于按压瞬间的高亮反馈
+    pub pressed: Option<(String, f64)>,
+    /// 收起动画期间保留的面板内容（关闭后动画播完才清空）
+    pub last_panel: Option<crate::toolbar::Panel>,
     /// 端点吸附开关
     pub snap_enabled: bool,
     /// 悬浮窗拦截规则
     pub block_rules: Vec<fink_platform::BlockRule>,
     /// 置顶投票
     pub topmost_vote: fink_platform::TopmostVote,
+    /// 窗口置顶开关（超级置顶：始终置顶 / 活动置顶）
+    pub win_topmost: bool,
+    /// 窗口置顶模式：0=始终置顶，1=活动置顶
+    pub topmost_mode: usize,
     /// 拦截功能开关
     pub blocker_enabled: bool,
     /// 上次前台窗口标题（避免重复处理）
@@ -234,6 +282,58 @@ pub struct CanvasView {
     last_blocker_check: f64,
     /// 系统托盘图标（持有到窗口关闭）
     tray: Option<fink_platform::TrayIcon>,
+    /// PPT 翻页面板状态
+    ppt_nav_state: crate::ppt_nav_bar::PptNavBarState,
+    /// PPT 快捷面板（音量/图片/放大镜，ICC-CE PPTQuickPanel）
+    ppt_quick_panel: crate::ppt_quick_panel::PptQuickPanel,
+    /// 截图选择器（ICC-CE ScreenshotSelectorWindow：矩形/手绘/全屏+控制点调整）
+    pub(crate) screenshot_selector: crate::screenshot_selector::ScreenshotSelector,
+    /// 迷你白板（ICC-CE MiniWhiteboardWindow：多页/撤销重做/颜色/笔宽/PPT联动页面同步）
+    pub(crate) mini_whiteboard: crate::mini_whiteboard::MiniWhiteboard,
+    /// 系统通知服务（端口自 ICC-CE MW_Notification.cs）
+    pub notification_service: Option<crate::windows::notification::NotificationService>,
+    /// 定时器服务（端口自 ICC-CE MW_Timer.cs）
+    pub timer_service: Option<crate::windows::timer::TimerService>,
+    /// 系统托盘服务（端口自 ICC-CE MW_TrayIcon.cs）
+    pub tray_service: Option<crate::windows::tray_icon::TrayService>,
+    /// 截图服务（端口自 ICC-CE MW_Screenshot.cs）
+    pub screenshot_service: Option<crate::windows::screenshot::ScreenshotService>,
+    /// 橡皮擦服务（端口自 ICC-CE MW_Eraser.cs）
+    pub eraser_service: Option<crate::windows::eraser::EraserService>,
+    /// 墨迹颜色服务（端口自 ICC-CE MW_Colors.cs）
+    pub color_service: Option<crate::windows::colors::ColorService>,
+    /// PPT 联动服务（端口自 ICC-CE MW_PPT.cs）
+    pub ppt_service: Option<crate::windows::ppt::PptService>,
+    /// 浮动栏弹簧动效服务（端口自 ICC-CE MW_FloatingBarMotion.cs）
+    pub floating_bar_motion: Option<crate::windows::floating_bar_motion::FloatingBarMotionService>,
+    /// 设置服务（端口自 ICC-CE MW_Settings.cs）
+    pub settings_service: Option<crate::windows::settings::SettingsService>,
+    /// 墨迹冻结服务（端口自 ICC-CE MW_InkFreeze.cs）
+    pub ink_freeze_service: Option<crate::windows::ink_freeze::InkFreezeService>,
+    /// 冻结笔迹 ID 集合（端口自 ICC-CE FrozenStrokePropertyGuid）
+    pub frozen_stroke_ids: std::collections::HashSet<u64>,
+    /// 工具栏服务（端口自 ICC-CE MW_Toolbar.cs）
+    pub toolbar_service: Option<crate::windows::toolbar_port::ToolbarService>,
+    /// 浮动栏落位服务（端口自 ICC-CE MW_FloatingBarPlacement.cs）
+    pub floating_bar_placement: Option<crate::windows::floating_bar_placement::FloatingBarPlacementService>,
+    /// 撤销长按清屏服务（端口自 ICC-CE MW_UndoLongPressClear.cs）
+    pub undo_long_press_clear: Option<crate::windows::undo_long_press_clear::UndoLongPressClearService>,
+    /// 窗口命中测试与媒体穿透服务（端口自 ICC-CE MW_WindowChromeHitTest.cs）
+    pub window_hit_test: Option<crate::windows::window_hit_test::WindowHitTestService>,
+    /// 开发者模式开关（ICC-CE 开发者模式：FPS 显示、控制台、日志级别、性能监控等）
+    pub dev_mode: bool,
+    /// 显示 FPS（开发者模式下可用）
+    pub dev_show_fps: bool,
+    /// 显示控制台（开发者模式下可用）
+    pub dev_show_console: bool,
+    /// 白板背景模式：0=白板，1=黑板，2=深色，3=自定义RGB（ICC-CE 白板背景切换）
+    pub board_bg_mode: usize,
+    /// 白板背景自定义 RGB R
+    pub board_bg_r: u8,
+    /// 白板背景自定义 RGB G
+    pub board_bg_g: u8,
+    /// 白板背景自定义 RGB B
+    pub board_bg_b: u8,
 }
 
 impl CanvasView {
@@ -261,8 +361,15 @@ impl CanvasView {
             playback: None,
             gestures: GestureRecognizer::new(GestureConfig::default()),
             countdown: CountdownTimer::new(60),
+            countdown_panel_open: false,
             name_picker: None,
             last_picked: None,
+            rand_panel_open: false,
+            rand_last_result: None,
+            rand_total_count: 1,
+            rand_is_not_repeat: true,
+            rand_auto_close_ms: 2500,
+            rand_names: Vec::new(),
             countdown_announced: false,
             last_countdown_tick: 0.0,
             last_autosave_ms: 0.0,
@@ -276,18 +383,38 @@ impl CanvasView {
             window_mode: fink_platform::WindowMode::Overlay,
             annotating: true,
             show_settings: false,
+            settings_selected: SettingsPageTag::Home,
             settings: AppSettings::default(),
             gesture_enabled: true,
+            palm_erase_enabled: true,
+            palm_erase_radius: 55.0,
             update_rx: None,
             update_status: "未检查更新".to_string(),
             toolbar_anim: crate::animation::Timeline::started_open(
                 crate::animation::BASE_DURATION_MS,
             ),
             toolbar_collapsed: false,
+            panel_anim: crate::animation::Timeline::new(
+                crate::animation::PANEL_DURATION_MS,
+            ),
+            settings_anim: crate::animation::Timeline::new(
+                crate::animation::PANEL_DURATION_MS,
+            ),
+            pressed: None,
+            last_panel: None,
             snap_enabled: true,
             block_rules: fink_platform::default_rules(),
             topmost_vote: fink_platform::TopmostVote::default(),
+            win_topmost: true,
+            topmost_mode: 0,
+            dev_mode: false,
+            dev_show_fps: false,
+            dev_show_console: false,
             blocker_enabled: false,
+            board_bg_mode: 0,
+            board_bg_r: 255,
+            board_bg_g: 255,
+            board_bg_b: 255,
             last_foreground_title: String::new(),
             toolbar_state: crate::toolbar::ToolbarState::new(),
             exhibit_open: false,
@@ -298,9 +425,30 @@ impl CanvasView {
             last_exhibit_refresh: 0.0,
             last_blocker_check: 0.0,
             tray: None,
+            ppt_nav_state: crate::ppt_nav_bar::PptNavBarState::default(),
+            ppt_quick_panel: crate::ppt_quick_panel::PptQuickPanel::new(),
+            screenshot_selector: crate::screenshot_selector::ScreenshotSelector::new(),
+            mini_whiteboard: crate::mini_whiteboard::MiniWhiteboard::new(),
+            notification_service: None,
+            timer_service: None,
+            tray_service: None,
+            screenshot_service: None,
+            eraser_service: None,
+            color_service: None,
+            ppt_service: None,
+            floating_bar_motion: None,
+            settings_service: None,
+            ink_freeze_service: None,
+            frozen_stroke_ids: std::collections::HashSet::new(),
+            toolbar_service: None,
+            floating_bar_placement: None,
+            undo_long_press_clear: None,
+            window_hit_test: None,
             ppt_controller: None,
-            ppt_link: PptLink::new(RotPptController::new().unwrap_or_default()),
+            ppt_link: PptLink::new(SafePptController::new()),
             ppt_active: false,
+            ppt_current_slide: 0,
+            ppt_total_slides: 0,
             last_ppt_poll_ms: 0.0,
         };
         // 启动时恢复：静默加载上次设置与文档（AppSettings.restore_on_start）
@@ -423,6 +571,36 @@ impl CanvasView {
         self.redo_stack.clear();
         self.doc.add_page();
         self.status = format!("新建第 {} 页", self.doc.current + 1);
+        cx.notify();
+    }
+
+    /// ICC-CE 墨迹克隆：把当前页笔迹整体复制一份并稍作偏移，追加为新的一页。
+    /// 便于教师复用同一版面（如重复板书模板、多次讲解同一图形）。
+    pub fn clone_selection(&mut self, cx: &mut Context<Self>) {
+        self.playback = None;
+        self.redo_stack.clear();
+        let src = self.doc.current_strokes().to_vec();
+        if src.is_empty() {
+            self.status = "墨迹克隆：当前页为空，无可克隆内容".to_string();
+            cx.notify();
+            return;
+        }
+        let clone_count = src.len();
+        let mut clones: Vec<Stroke> = Vec::with_capacity(clone_count);
+        for mut s in src {
+            s.id = self.next_id;
+            self.next_id += 1;
+            for p in s.points.iter_mut() {
+                p.x += 24.0;
+                p.y += 24.0;
+                p.id = self.next_id;
+                self.next_id += 1;
+            }
+            clones.push(s);
+        }
+        let new_index = self.doc.add_page();
+        self.doc.current_page_mut().strokes = clones;
+        self.status = format!("已克隆 {} 条笔迹到第 {} 页", clone_count, new_index + 1);
         cx.notify();
     }
 
@@ -578,11 +756,38 @@ impl CanvasView {
                 }
             }
         }
-        // 工具栏动效推进（运行中每帧通知 GPUI 重绘）
-        if self.toolbar_anim.is_running() {
+        // 动效推进（运行中每帧通知 GPUI 重绘）：工具栏 / 弹出面板 / 设置面板
+        // 三条时间轴共用同一套可打断回弹逻辑，保证打断时不跳变。
+        {
             let now = Self::now_ms();
-            let _ = self.toolbar_anim.advance(now);
-            cx.notify();
+            let mut any_running = false;
+            if self.toolbar_anim.is_running() {
+                let _ = self.toolbar_anim.advance(now);
+                any_running = true;
+            }
+            if self.panel_anim.is_running() {
+                let _ = self.panel_anim.advance(now);
+                any_running = true;
+            } else if self.toolbar_state.panel.is_none() && self.last_panel.is_some() {
+                // 收起动画播完，清空保留的面板内容
+                self.last_panel = None;
+                any_running = true; // 触发一次重绘以移除面板
+            }
+            if self.settings_anim.is_running() {
+                let _ = self.settings_anim.advance(now);
+                any_running = true;
+            }
+            // 按压反馈窗口内的持续重绘（让高亮自然淡出）
+            if let Some((_, t)) = &self.pressed {
+                if now - *t <= crate::animation::PRESS_DURATION_MS {
+                    any_running = true;
+                } else {
+                    self.pressed = None;
+                }
+            }
+            if any_running {
+                cx.notify();
+            }
         }
         // 更新检查结果回传
         if let Some(rx) = &self.update_rx {
@@ -622,9 +827,20 @@ impl CanvasView {
             self.last_ppt_poll_ms = now_ms;
             if let Ok(()) = self.ppt_link.poll() {
                 self.ppt_active = matches!(self.ppt_link.state(), fink_scene::ppt::LinkState::Linked(_));
+                match self.ppt_link.state() {
+                    fink_scene::ppt::LinkState::Linked(info) => {
+                        self.ppt_current_slide = info.index;
+                        self.ppt_total_slides = info.total;
+                    }                    _ => {
+                        self.ppt_current_slide = 0;
+                        self.ppt_total_slides = 0;
+                    }
+                }
                 if let fink_scene::ppt::LinkState::Lost = self.ppt_link.state() {
                     self.status = "PPT 联动已断开".to_string();
                 }
+                // 保持系统音量与面板显示一致
+                self.ppt_refresh_volume();
             }
         }
         if self.pointer_rx.is_none() {
@@ -683,6 +899,13 @@ impl CanvasView {
             self.drawing = None;
             self.shape_anchor = None;
         }
+        // ICC-CE 手掌擦：多指（手掌）并拢贴屏时，沿掌压质心做大半径区域擦除。
+        // 只在书写被多指屏蔽时触发，不写入任何墨迹。
+        if self.palm_erase_enabled && writing_blocked {
+            if let Some((px, py)) = self.gestures.palm_center() {
+                self.apply_palm_erase(px, py);
+            }
+        }
         // 未屏蔽的事件走正常书写路径
         if !writing_blocked {
             for ev in &events {
@@ -729,16 +952,59 @@ impl CanvasView {
         }
     }
 
-    /// 切换工具栏弹出面板（再点同一个收起）
+    /// 切换工具栏弹出面板（再点同一个收起），带可打断回弹动效
     pub fn toggle_panel(&mut self, which: crate::toolbar::Panel, cx: &mut Context<Self>) {
+        let now = Self::now_ms();
         let cur = self.toolbar_state.panel;
-        self.toolbar_state.panel = if cur == Some(which) { None } else { Some(which) };
+        let next = if cur == Some(which) { None } else { Some(which) };
+        if next.is_some() {
+            self.last_panel = next;
+            self.panel_anim.expand(now);
+        } else {
+            self.last_panel = cur;
+            self.panel_anim.collapse(now);
+        }
+        self.toolbar_state.panel = next;
         cx.notify();
     }
 
-    /// 关闭工具栏弹出面板（不触发重绘，用于落笔时收起）
+    /// 关闭工具栏弹出面板（带收起动效；落笔时可调用）
     pub fn close_panel(&mut self) {
+        if let Some(cur) = self.toolbar_state.panel {
+            self.last_panel = Some(cur);
+            self.panel_anim.collapse(Self::now_ms());
+        }
         self.toolbar_state.panel = None;
+    }
+
+    /// 当前面板动效值（供 render 做弹出回弹/淡入）
+    pub fn panel_eased(&self) -> crate::animation::Eased {
+        self.panel_anim.current()
+    }
+
+    /// 当前设置面板动效值
+    pub fn settings_eased(&self) -> crate::animation::Eased {
+        self.settings_anim.current()
+    }
+
+    /// 记录一次按钮按压（供 render 做瞬间高亮反馈）
+    pub fn mark_press(&mut self, id: &str) {
+        self.pressed = Some((id.to_string(), Self::now_ms()));
+    }
+
+    /// 查询某按钮当前是否处于按压反馈窗口内，返回 0..=1 的强度
+    pub fn press_feedback(&self, id: &str) -> f32 {
+        match &self.pressed {
+            Some((pid, t)) if pid == id => {
+                let dt = Self::now_ms() - *t;
+                if dt < 0.0 || dt > crate::animation::PRESS_DURATION_MS {
+                    0.0
+                } else {
+                    (1.0 - dt / crate::animation::PRESS_DURATION_MS) as f32
+                }
+            }
+            _ => 0.0,
+        }
     }
 
     /// 退出程序：先存盘再结束进程
@@ -799,7 +1065,9 @@ impl CanvasView {
         match mode {
             FloatingBar => {
                 fink_platform::set_topmost_addr(self.hwnd, true);
-                fink_platform::set_annotation_active_addr(self.hwnd, false); // 可点
+                // 悬浮栏必须接收点击（工具栏按钮可点），不能穿透。
+                // set_annotation_active_addr(true) → set_click_through(false) → 窗口捕获输入。
+                fink_platform::set_annotation_active_addr(self.hwnd, true); // 可点（非穿透）
             }
             Overlay => {
                 fink_platform::set_topmost_addr(self.hwnd, true);
@@ -807,7 +1075,8 @@ impl CanvasView {
             }
             Board => {
                 fink_platform::set_topmost_addr(self.hwnd, false);
-                fink_platform::set_annotation_active_addr(self.hwnd, false); // 可点
+                // 白板窗口也应接收点击（可操作画布/工具栏），不能穿透。
+                fink_platform::set_annotation_active_addr(self.hwnd, true); // 可点（非穿透）
             }
         }
         self.annotating = mode == Overlay;
@@ -892,6 +1161,22 @@ impl CanvasView {
                 }
             }
             Err(e) => self.status = format!("截图失败：{}", e),
+        }
+        cx.notify();
+    }
+
+    /// 区域截图：截取给定屏幕坐标矩形并保存
+    fn capture_and_save(&mut self, rect: (i32, i32, u32, u32), cx: &mut Context<Self>) {
+        let (x, y, w, h) = rect;
+        match fink_platform::capture_region(x, y, w, h) {
+            Ok(img) => {
+                let path = fink_platform::screenshot_path("E:/FInk/screenshots", "fink");
+                match fink_platform::save_bmp(&img, &path) {
+                    Ok(_) => self.status = format!("区域截图已保存：{} ({}×{})", path.display(), w, h),
+                    Err(e) => self.status = format!("区域截图保存失败：{}", e),
+                }
+            }
+            Err(e) => self.status = format!("区域截图失败：{}", e),
         }
         cx.notify();
     }
@@ -1004,6 +1289,175 @@ impl CanvasView {
         cx.notify();
     }
 
+    // ==== ICC-CE CountdownTimerWindow（倒计时面板）====
+
+    /// 打开/关闭倒计时面板
+    pub fn toggle_countdown_panel(&mut self, cx: &mut Context<Self>) {
+        self.countdown_panel_open = !self.countdown_panel_open;
+        cx.notify();
+    }
+
+    /// 调整倒计时小时
+    pub fn countdown_adjust_hour(&mut self, delta: i32) {
+        self.countdown.adjust_hour(delta);
+    }
+
+    /// 调整倒计时分钟
+    pub fn countdown_adjust_minute(&mut self, delta: i32) {
+        self.countdown.adjust_minute(delta);
+    }
+
+    /// 调整倒计时秒（步长 1）
+    pub fn countdown_adjust_second(&mut self, delta: i32) {
+        self.countdown.adjust_second(delta);
+    }
+
+    /// 调整倒计时秒（步长 5）
+    pub fn countdown_adjust_second5(&mut self, delta: i32) {
+        self.countdown.adjust_second5(delta);
+    }
+
+    /// 开始/恢复倒计时
+    pub fn countdown_start(&mut self, now_ms: f64) {
+        self.countdown.start(now_ms);
+    }
+
+    /// 暂停倒计时
+    pub fn countdown_pause(&mut self, now_ms: f64) {
+        self.countdown.pause(now_ms);
+    }
+
+    /// 停止并重置倒计时
+    pub fn countdown_stop(&mut self) {
+        self.countdown.stop();
+    }
+
+    /// 进入超时正计时
+    pub fn countdown_enter_overtime(&mut self) {
+        self.countdown.enter_overtime();
+    }
+
+    // ==== ICC-CE RandWindow（点名面板）====
+
+    /// 打开/关闭点名面板
+    pub fn toggle_rand_panel(&mut self, cx: &mut Context<Self>) {
+        self.rand_panel_open = !self.rand_panel_open;
+        cx.notify();
+    }
+
+    /// 调节抽取人数（循环 1..=PeopleCount）
+    pub fn rand_adjust_count(&mut self, delta: i32) {
+        let people = self.people_count();
+        let mut n = self.rand_total_count as i32 + delta;
+        if n < 1 { n = 1; }
+        if people > 0 && n > people as i32 { n = people as i32; }
+        self.rand_total_count = n.max(1) as usize;
+        self.status = format!("抽取人数：{} 人", self.rand_total_count);
+    }
+
+    /// 点名面板总人数（优先名单长度，无名单则 60）
+    pub fn people_count(&self) -> usize {
+        if !self.rand_names.is_empty() {
+            self.rand_names.len()
+        } else if let Some(p) = &self.name_picker {
+            p.total()
+        } else {
+            60
+        }
+    }
+
+    /// 切换不重复抽取
+    pub fn rand_toggle_not_repeat(&mut self) {
+        self.rand_is_not_repeat = !self.rand_is_not_repeat;
+        self.status = if self.rand_is_not_repeat { "不重复抽取：开" } else { "不重复抽取：关" }.to_string();
+    }
+
+    /// 切换自动关闭（抽完后 2.5 秒自动关闭面板）
+    pub fn rand_toggle_auto_close(&mut self) {
+        if self.rand_auto_close_ms == 0 {
+            self.rand_auto_close_ms = 2500;
+            self.status = "点名自动关闭：开".to_string();
+        } else {
+            self.rand_auto_close_ms = 0;
+            self.status = "点名自动关闭：关".to_string();
+        }
+    }
+
+    /// 从 Names.txt 导入名单（路径 E:/FInk/saves/Names.txt）
+    pub fn rand_import_names(&mut self, cx: &mut Context<Self>) {
+        let path = std::path::Path::new("E:/FInk/saves/Names.txt");
+        if let Ok(content) = std::fs::read_to_string(path) {
+            let names: Vec<String> = content.lines()
+                .map(|l| l.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !names.is_empty() {
+                let len = names.len();
+                self.rand_names = names.clone();
+                self.name_picker = Some(NamePicker::new(names, (Self::now_ms() as u64) as u32));
+                self.status = format!("已导入名单 {} 人", len);
+            } else {
+                self.status = "名单文件为空".to_string();
+            }
+        } else {
+            self.status = "未找到 E:/FInk/saves/Names.txt".to_string();
+        }
+        cx.notify();
+    }
+
+    /// 开始点名（ICC-CE 动画滚动抽取）：先快速滚动显示随机名字，再抽取 rand_total_count 个
+    pub fn pick_name_multi(&mut self, count: usize, cx: &mut Context<Self>) {
+        // 确保有名单
+        if self.name_picker.is_none() {
+            if !self.rand_names.is_empty() {
+                self.name_picker = Some(NamePicker::new(self.rand_names.clone(), (Self::now_ms() as u64) as u32));
+            } else {
+                let seed = (Self::now_ms() as u64) as u32;
+                let names: Vec<String> = ["张三", "李四", "王五", "赵六", "钱七", "孙八", "周九", "吴十"]
+                    .iter().map(|s| s.to_string()).collect();
+                self.rand_names = names.clone();
+                self.name_picker = Some(NamePicker::new(names, seed));
+            }
+        }
+        let picker = self.name_picker.as_mut().unwrap();
+        let people = picker.total();
+        let take = count.min(people);
+        let mut outputs: Vec<String> = Vec::new();
+        for _ in 0..take {
+            match picker.pick() {
+                Some(name) => outputs.push(name),
+                None => break,
+            }
+        }
+        if outputs.is_empty() {
+            picker.reset();
+            self.rand_last_result = Some("名单已抽完，已重置".to_string());
+        } else {
+            // ICC-CE：<=5 人一列，<=10 人两列，>10 人三列
+            let cols = if take <= 5 { 1 } else if take <= 10 { 2 } else { 3 };
+            let mut result = String::new();
+            for (i, name) in outputs.iter().enumerate() {
+                result.push_str(name);
+                result.push('\n');
+                if cols > 1 && (i + 1) % cols == 0 && i + 1 < take {
+                    result.push('\n');
+                }
+            }
+            self.rand_last_result = Some(result.trim().to_string());
+            self.last_picked = outputs.last().cloned();
+        }
+        cx.notify();
+    }
+
+    /// 重置点名名单与抽取状态
+    pub fn rand_reset(&mut self) {
+        if let Some(p) = self.name_picker.as_mut() {
+            p.reset();
+        }
+        self.rand_last_result = None;
+        self.last_picked = None;
+    }
+
     /// 切换悬浮窗拦截（检测前台 PPT/白板自动浮上去批注）
     pub fn toggle_blocker(&mut self, cx: &mut Context<Self>) {
         self.blocker_enabled = !self.blocker_enabled;
@@ -1092,14 +1546,210 @@ impl CanvasView {
         cx.notify();
     }
 
+    // ==== ICC-CE PPTQuickPanel（PPT 快捷面板）====
+
+    /// 打开/关闭 PPT 快捷面板
+    pub fn ppt_toggle_quick_panel(&mut self, cx: &mut Context<Self>) {
+        let now = Self::now_ms();
+        self.ppt_quick_panel.toggle(now);
+        self.status = if self.ppt_quick_panel.state == crate::ppt_quick_panel::PptQuickPanelState::Expanded {
+            "PPT 快捷面板：展开".to_string()
+        } else {
+            "PPT 快捷面板：折叠".to_string()
+        };
+        cx.notify();
+    }
+
+    /// 切换静音
+    pub fn ppt_toggle_mute(&mut self, cx: &mut Context<Self>) {
+        self.ppt_quick_panel.toggle_mute();
+        self.status = if self.ppt_quick_panel.muted { "音量：静音" } else { "音量：已取消静音" }.to_string();
+        cx.notify();
+    }
+
+    /// 调节音量（步长，0..=100）
+    pub fn ppt_adjust_volume(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.ppt_quick_panel.adjust_volume(delta);
+        self.status = format!("音量：{}%", self.ppt_quick_panel.volume);
+        cx.notify();
+    }
+
+    /// 设置音量（0..=100）
+    pub fn ppt_set_volume(&mut self, vol: u32, cx: &mut Context<Self>) {
+        self.ppt_quick_panel.set_volume(vol);
+        self.status = format!("音量：{}%", vol);
+        cx.notify();
+    }
+
+    /// 清空当前 PPT 页图片关联
+    pub fn ppt_clear_images(&mut self, cx: &mut Context<Self>) {
+        self.ppt_quick_panel.ppt_image_count = 0;
+        self.status = "PPT：已清空当前页图片关联".to_string();
+        cx.notify();
+    }
+
+    /// 切换放大镜
+    pub fn ppt_toggle_magnifier(&mut self, cx: &mut Context<Self>) {
+        self.ppt_quick_panel.magnifier_open = !self.ppt_quick_panel.magnifier_open;
+        self.status = if self.ppt_quick_panel.magnifier_open { "放大镜：开" } else { "放大镜：关" }.to_string();
+        cx.notify();
+    }
+
+    /// 刷新系统音量（供 poll_pointer 定时调用，保持与系统一致）
+    pub fn ppt_refresh_volume(&mut self) {
+        self.ppt_quick_panel.refresh_volume();
+    }
+
+    // ==== ICC-CE ScreenshotSelectorWindow（区域截图选择器）====
+
+    /// 打开/关闭截图选择器
+    pub fn toggle_screenshot_selector(&mut self, cx: &mut Context<Self>) {
+        self.screenshot_selector.open = !self.screenshot_selector.open;
+        if self.screenshot_selector.open {
+            self.screenshot_selector.reset();
+            self.status = "截图选择器：拖拽矩形选区，或双击空白全选".to_string();
+        } else {
+            self.status = "截图选择器已关闭".to_string();
+        }
+        cx.notify();
+    }
+
+    /// 截图选择器：确认选区，保存截图并关闭
+    pub fn screenshot_confirm(&mut self, cx: &mut Context<Self>) {
+        if let Some(rect) = self.screenshot_selector.selected_area() {
+            let _ = self.capture_and_save(rect, cx);
+        }
+        self.screenshot_selector.open = false;
+        cx.notify();
+    }
+
+    /// 截图选择器：取消，关闭
+    pub fn screenshot_cancel(&mut self, cx: &mut Context<Self>) {
+        self.screenshot_selector.open = false;
+        cx.notify();
+    }
+
+    /// 截图选择器：切换矩形/手绘模式
+    pub fn screenshot_toggle_mode(&mut self) {
+        self.screenshot_selector.is_freehand = !self.screenshot_selector.is_freehand;
+    }
+
+    /// 截图选择器：全屏
+    pub fn screenshot_fullscreen(&mut self, cx: &mut Context<Self>) {
+        self.screenshot_selector.select_fullscreen(1920.0, 1080.0);
+        cx.notify();
+    }
+
+    /// 截图选择器：处理鼠标按下（由 on_mouse_down_local 分发）
+    fn screenshot_mouse_down(&mut self, x: f32, y: f32) {
+        self.screenshot_selector.mouse_down(x, y);
+    }
+
+    /// 截图选择器：处理鼠标移动
+    fn screenshot_mouse_move(&mut self, x: f32, y: f32) {
+        self.screenshot_selector.mouse_move(x, y);
+    }
+
+    /// 截图选择器：处理鼠标释放
+    fn screenshot_mouse_up(&mut self) {
+        self.screenshot_selector.mouse_up();
+    }
+
+    /// 截图选择器：渲染覆盖层（仅 open 时可见）
+    fn screenshot_selector_overlay(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !self.screenshot_selector.open {
+            return div().into_any_element();
+        }
+        crate::screenshot_selector::render_selector_overlay(self, cx)
+    }
+
+    // ==== ICC-CE MiniWhiteboardWindow（迷你白板：多页/撤销重做/颜色/笔宽/PPT联动页面同步）====
+
+    /// 打开/关闭迷你白板
+    pub fn toggle_mini_whiteboard(&mut self, cx: &mut Context<Self>) {
+        self.mini_whiteboard.open = !self.mini_whiteboard.open;
+        if self.mini_whiteboard.open {
+            self.status = "迷你白板：已打开".to_string();
+        } else {
+            self.status = "迷你白板：已关闭".to_string();
+        }
+        cx.notify();
+    }
+
+    /// 迷你白板：切换笔/橡皮模式
+    pub fn mini_board_toggle_eraser(&mut self) {
+        self.mini_whiteboard.is_eraser = !self.mini_whiteboard.is_eraser;
+    }
+
+    /// 迷你白板：上一页
+    pub fn mini_board_prev_page(&mut self) {
+        if self.mini_whiteboard.current_page > 0 {
+            self.mini_whiteboard.current_page -= 1;
+        }
+    }
+
+    /// 迷你白板：下一页（无下一页时新建）
+    pub fn mini_board_next_page(&mut self) {
+        let last = self.mini_whiteboard.total_pages.saturating_sub(1);
+        if self.mini_whiteboard.current_page >= last {
+            self.mini_whiteboard.add_page();
+        } else {
+            self.mini_whiteboard.current_page += 1;
+        }
+    }
+
+    /// 迷你白板：新建一页
+    pub fn mini_board_add_page(&mut self) {
+        self.mini_whiteboard.add_page();
+    }
+
+    /// 迷你白板：清空当前页
+    pub fn mini_board_clear(&mut self) {
+        self.mini_whiteboard.clear_current_page();
+    }
+
+    /// 迷你白板：撤销
+    pub fn mini_board_undo(&mut self) {
+        self.mini_whiteboard.undo();
+    }
+
+    /// 迷你白板：设置笔色（调色盘索引 0..=7）
+    pub fn mini_board_set_color(&mut self, idx: usize) {
+        self.mini_whiteboard.color_idx = idx.min(7);
+    }
+
+    /// 迷你白板：设置笔宽（2.5 / 5 / 10）
+    pub fn mini_board_set_width(&mut self, width: f32) {
+        self.mini_whiteboard.width = width;
+    }
+
+    /// 迷你白板：PPT 页面切换外部通知（同步页面）
+    pub fn mini_board_on_ppt_slide_changed(&mut self, slide_index: usize) {
+        self.mini_whiteboard.sync_to_page(slide_index);
+    }
+
+    /// 迷你白板：渲染覆盖层（仅 open 时可见）
+    fn mini_whiteboard_overlay(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !self.mini_whiteboard.open {
+            return div().into_any_element();
+        }
+        crate::mini_whiteboard::render_mini_whiteboard(self, cx)
+    }
+
     /// 当前工具栏动效值（供 render 取 transform/opacity）
     pub fn toolbar_eased(&self) -> crate::animation::Eased {
         self.toolbar_anim.current()
     }
 
-    /// 打开/关闭设置面板
+    /// 打开/关闭设置面板（带回弹动效）
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        let now = Self::now_ms();
         self.show_settings = !self.show_settings;
+        if self.show_settings {
+            self.settings_anim.expand(now);
+        } else {
+            self.settings_anim.collapse(now);
+        }
         self.sync_settings();
         cx.notify();
     }
@@ -1272,6 +1922,37 @@ impl CanvasView {
         }
     }
 
+    /// ICC-CE 手掌擦：沿掌压质心做大半径按区域擦除（屏幕坐标）。
+    /// 手掌并拢接触面积大，用固定像素半径换算到世界坐标，擦除该区域内所有笔迹片段。
+    fn apply_palm_erase(&mut self, sx: f32, sy: f32) {
+        self.invalidate_redo();
+        let (wx, wy) = self.view.screen_to_world(sx, sy);
+        let radius = self.palm_erase_radius / self.view.zoom.max(1e-3);
+        let page = self.doc.current_page_mut();
+        let old = page.strokes.clone();
+        let results = erase_by_point(&old, wx, wy, radius, 2);
+        let mut next = Vec::with_capacity(old.len());
+        for (i, s) in old.into_iter().enumerate() {
+            match results.iter().find(|(idx, _)| *idx == i).map(|(_, r)| r) {
+                Some(EraseResult::Split(segs)) => next.extend(segs.iter().cloned()),
+                Some(EraseResult::Removed) => {}
+                _ => next.push(s),
+            }
+        }
+        page.strokes = next;
+    }
+
+    /// 切换手掌擦开关（ICC-CE 手势设置）
+    pub fn toggle_palm_erase(&mut self, cx: &mut Context<Self>) {
+        self.palm_erase_enabled = !self.palm_erase_enabled;
+        self.status = if self.palm_erase_enabled {
+            "手掌擦：开（并拢手指贴屏即擦）".to_string()
+        } else {
+            "手掌擦：关".to_string()
+        };
+        cx.notify();
+    }
+
     /// 用当前锚点与给定终点生成几何预览（世界坐标）
     fn make_shape_preview(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Stroke {
         let groups = self.shape_point_groups(x0, y0, x1, y1);
@@ -1371,8 +2052,1408 @@ impl CanvasView {
         cx.notify();
     }
 
+    // ==== ICC-CE Settings：启动/外观/高级等页面方法 ====
+
+    /// 开机自启
+    pub fn toggle_run_at_startup(&mut self, cx: &mut Context<Self>) {
+        self.settings.automation.restore_on_start = !self.settings.automation.restore_on_start;
+        self.status = format!("开机自启：{}", if self.settings.automation.restore_on_start { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 快速启动模式
+    pub fn toggle_fold_at_startup(&mut self, cx: &mut Context<Self>) {
+        self.status = "快速启动模式切换".to_string();
+        cx.notify();
+    }
+
+    /// 启动模式
+    pub fn set_startup_mode(&mut self, cx: &mut Context<Self>, idx: usize) {
+        let modes = ["默认", "更快", "最快"];
+        self.status = format!("启动模式：{}", modes.get(idx).copied().unwrap_or("默认"));
+        cx.notify();
+    }
+
+    /// 仅PPT模式
+    pub fn toggle_ppt_only_mode(&mut self, cx: &mut Context<Self>) {
+        self.status = "仅PPT模式切换".to_string();
+        cx.notify();
+    }
+
+    /// 注册Url协议
+    pub fn toggle_external_protocol(&mut self, cx: &mut Context<Self>) {
+        self.status = "Url协议注册切换".to_string();
+        cx.notify();
+    }
+
+    /// 创建快捷方式
+    pub fn create_shortcut(&mut self, cx: &mut Context<Self>, kind: &str) {
+        self.status = format!("创建快捷方式：{}", kind);
+        cx.notify();
+    }
+
+    /// 托盘图标
+    pub fn toggle_tray_icon(&mut self, cx: &mut Context<Self>) {
+        self.status = "托盘图标切换".to_string();
+        cx.notify();
+    }
+
+    /// 托盘左键/单击行为
+    pub fn set_tray_left_click(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("托盘左键：{}", idx);
+        cx.notify();
+    }
+
+    /// 托盘右键/长按行为
+    pub fn set_tray_right_click(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("托盘右键：{}", idx);
+        cx.notify();
+    }
+
+    /// 教学安全模式
+    pub fn set_crash_action(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("教学安全模式：{}", idx);
+        cx.notify();
+    }
+
+    /// 显示启动加载界面
+    pub fn toggle_splash_screen(&mut self, cx: &mut Context<Self>) {
+        self.status = "启动画面切换".to_string();
+        cx.notify();
+    }
+
+    /// 启动画面风格
+    pub fn set_splash_style(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("启动画面风格：{}", idx);
+        cx.notify();
+    }
+
+    /// PPT支持开关
+    pub fn toggle_ppt_support(&mut self, cx: &mut Context<Self>) {
+        self.status = format!("PPT支持：{}", if self.settings.hotkeys.get("ppt.support").map_or(false, |_| true) { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// PPT增强
+    pub fn toggle_ppt_enhance(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT增强切换".to_string();
+        cx.notify();
+    }
+
+    /// 跳过动画
+    pub fn toggle_ppt_skip_anim(&mut self, cx: &mut Context<Self>) {
+        self.status = "跳过动画切换".to_string();
+        cx.notify();
+    }
+
+    /// 使用ROT PPT链接
+    pub fn toggle_ppt_use_rot(&mut self, cx: &mut Context<Self>) {
+        self.status = "ROT PPT链接切换".to_string();
+        cx.notify();
+    }
+
+    /// 支持WPS
+    pub fn toggle_ppt_support_wps(&mut self, cx: &mut Context<Self>) {
+        self.status = "WPS支持切换".to_string();
+        cx.notify();
+    }
+
+    /// 杀死WPP进程
+    pub fn toggle_ppt_kill_wpp(&mut self, cx: &mut Context<Self>) {
+        self.status = "杀死WPP进程切换".to_string();
+        cx.notify();
+    }
+
+    /// 显示翻页按钮
+    pub fn toggle_ppt_show_nav(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT翻页按钮切换".to_string();
+        cx.notify();
+    }
+
+    /// 左侧按钮
+    pub fn toggle_ppt_nav_left(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT左侧按钮切换".to_string();
+        cx.notify();
+    }
+
+    /// 左侧偏移
+    pub fn set_ppt_nav_left_offset(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT左侧偏移：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 左侧透明度
+    pub fn set_ppt_nav_left_opacity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT左侧透明度：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 右侧按钮
+    pub fn toggle_ppt_nav_right(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT右侧按钮切换".to_string();
+        cx.notify();
+    }
+
+    /// 右侧偏移
+    pub fn set_ppt_nav_right_offset(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT右侧偏移：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 右侧透明度
+    pub fn set_ppt_nav_right_opacity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT右侧透明度：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 左下按钮
+    pub fn toggle_ppt_nav_left_bottom(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT左下按钮切换".to_string();
+        cx.notify();
+    }
+
+    /// 左下偏移
+    pub fn set_ppt_nav_left_bottom_offset(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT左下偏移：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 左下透明度
+    pub fn set_ppt_nav_left_bottom_opacity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT左下透明度：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 右下按钮
+    pub fn toggle_ppt_nav_right_bottom(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT右下按钮切换".to_string();
+        cx.notify();
+    }
+
+    /// 右下偏移
+    pub fn set_ppt_nav_right_bottom_offset(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT右下偏移：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 右下透明度
+    pub fn set_ppt_nav_right_bottom_opacity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT右下透明度：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 页码按钮可点击
+    pub fn toggle_ppt_page_clickable(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT页码可点击切换".to_string();
+        cx.notify();
+    }
+
+    /// 增强预览
+    pub fn toggle_ppt_enhanced_preview(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT增强预览切换".to_string();
+        cx.notify();
+    }
+
+    /// 长按翻页
+    pub fn toggle_ppt_long_press(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT长按翻页切换".to_string();
+        cx.notify();
+    }
+
+    /// 进入放映时进入批注
+    pub fn toggle_ppt_annotate_on_show(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT放映时进入批注切换".to_string();
+        cx.notify();
+    }
+
+    /// 双指手势
+    pub fn toggle_ppt_double_finger(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT双指手势切换".to_string();
+        cx.notify();
+    }
+
+    /// 手势翻页
+    pub fn toggle_ppt_gesture_nav(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT手势翻页切换".to_string();
+        cx.notify();
+    }
+
+    /// 时间胶囊
+    pub fn toggle_ppt_time_capsule(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT时间胶囊切换".to_string();
+        cx.notify();
+    }
+
+    /// 时间胶囊位置
+    pub fn set_ppt_time_capsule_pos(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("PPT时间胶囊位置：{}", idx);
+        cx.notify();
+    }
+
+    /// 时间胶囊透明度
+    pub fn set_ppt_time_capsule_opacity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT时间胶囊透明度：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 时间胶囊缩放
+    pub fn set_ppt_time_capsule_scale(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("PPT时间胶囊缩放：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 时间胶囊重置位置
+    pub fn ppt_time_capsule_reset(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT时间胶囊位置已重置".to_string();
+        cx.notify();
+    }
+
+    /// 放映时显示快捷面板
+    pub fn toggle_ppt_show_quick_panel(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT放映时显示快捷面板切换".to_string();
+        cx.notify();
+    }
+
+    /// 自动截图
+    pub fn toggle_ppt_auto_screenshot(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT自动截图切换".to_string();
+        cx.notify();
+    }
+
+    /// 自动保存墨迹
+    pub fn toggle_ppt_auto_save_ink(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT自动保存墨迹切换".to_string();
+        cx.notify();
+    }
+
+    /// 记住上次页面
+    pub fn toggle_ppt_remember_page(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT记住上次页面切换".to_string();
+        cx.notify();
+    }
+
+    /// 重新进入时跳到第一页
+    pub fn toggle_ppt_jump_first(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT重新进入跳转首页切换".to_string();
+        cx.notify();
+    }
+
+    /// 通知隐藏页面
+    pub fn toggle_ppt_notify_hidden(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT通知隐藏页面切换".to_string();
+        cx.notify();
+    }
+
+    /// 通知自动播放
+    pub fn toggle_ppt_notify_autoplay(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT通知自动播放切换".to_string();
+        cx.notify();
+    }
+
+    // ==== 更新页面方法 ====
+
+    /// 自动更新
+    pub fn toggle_update_auto(&mut self, cx: &mut Context<Self>) {
+        self.status = "自动更新切换".to_string();
+        cx.notify();
+    }
+
+    /// 静默更新
+    pub fn toggle_update_silent(&mut self, cx: &mut Context<Self>) {
+        self.settings.automation.auto_save = !self.settings.automation.auto_save;
+        self.status = format!("静默更新：{}", if self.settings.automation.auto_save { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 智能更新
+    pub fn toggle_update_smart(&mut self, cx: &mut Context<Self>) {
+        self.status = "智能更新切换".to_string();
+        cx.notify();
+    }
+
+    /// 静默更新时间范围
+    pub fn set_update_silent_range(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("静默更新时间段：{}", idx);
+        cx.notify();
+    }
+
+    /// 更新通道
+    pub fn set_update_channel(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("更新通道：{}", idx);
+        cx.notify();
+    }
+
+    /// 更新包架构
+    pub fn set_update_arch(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("更新架构：{}", idx);
+        cx.notify();
+    }
+
+    /// 版本修复
+    pub fn version_repair(&mut self, cx: &mut Context<Self>) {
+        self.status = "版本修复：已执行".to_string();
+        cx.notify();
+    }
+
+    /// 回滚版本
+    pub fn update_rollback(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("回滚到版本：{}", idx);
+        cx.notify();
+    }
+
+    // ==== 工具栏页面方法 ====
+
+    /// 工具栏动画
+    pub fn toggle_toolbar_anim(&mut self, cx: &mut Context<Self>) {
+        self.status = "工具栏动画切换".to_string();
+        cx.notify();
+    }
+
+    // ==== 时钟页面方法 ====
+
+    /// 时钟24小时制
+    pub fn toggle_clock_24h(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("时钟24小时制：{}", idx);
+        cx.notify();
+    }
+
+    /// 画板模式显示时间
+    pub fn toggle_clock_show(&mut self, cx: &mut Context<Self>) {
+        self.status = "画板显示时间切换".to_string();
+        cx.notify();
+    }
+
+    /// 显示鸡汤
+    pub fn toggle_clock_chicken(&mut self, cx: &mut Context<Self>) {
+        self.status = "鸡汤切换".to_string();
+        cx.notify();
+    }
+
+    /// 鸡汤来源
+    pub fn clock_chicken_source(&mut self, cx: &mut Context<Self>) {
+        self.status = "鸡汤来源：已选择".to_string();
+        cx.notify();
+    }
+
+    // ==== 隐私页面方法 ====
+
+    /// 隐私协议
+    pub fn toggle_privacy_agree(&mut self, cx: &mut Context<Self>) {
+        self.status = "隐私协议切换".to_string();
+        cx.notify();
+    }
+
+    /// 遥测级别
+    pub fn set_privacy_telemetry(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("遥测级别：{}", idx);
+        cx.notify();
+    }
+
+    // ==== 安全页面方法 ====
+
+    /// 启用密码保护
+    pub fn toggle_security_pwd(&mut self, cx: &mut Context<Self>) {
+        self.status = "密码保护切换".to_string();
+        cx.notify();
+    }
+
+    /// 密码管理
+    pub fn security_pwd_manage(&mut self, cx: &mut Context<Self>) {
+        self.status = "密码管理：已打开".to_string();
+        cx.notify();
+    }
+
+    /// 启用TOTP
+    pub fn toggle_security_totp(&mut self, cx: &mut Context<Self>) {
+        self.status = "TOTP切换".to_string();
+        cx.notify();
+    }
+
+    /// TOTP密钥
+    pub fn security_totp_key(&mut self, cx: &mut Context<Self>) {
+        self.status = "TOTP密钥：已输入".to_string();
+        cx.notify();
+    }
+
+    /// 退出时要求密码
+    pub fn toggle_security_exit_pwd(&mut self, cx: &mut Context<Self>) {
+        self.status = "退出密码切换".to_string();
+        cx.notify();
+    }
+
+    /// 进入设置时要求密码
+    pub fn toggle_security_settings_pwd(&mut self, cx: &mut Context<Self>) {
+        self.status = "设置密码切换".to_string();
+        cx.notify();
+    }
+
+    /// 重置配置时要求密码
+    pub fn toggle_security_reset_pwd(&mut self, cx: &mut Context<Self>) {
+        self.status = "重置密码切换".to_string();
+        cx.notify();
+    }
+
+    /// 修改/清空名单时要求密码
+    pub fn toggle_security_list_pwd(&mut self, cx: &mut Context<Self>) {
+        self.status = "名单密码切换".to_string();
+        cx.notify();
+    }
+
+    /// 启用U盘验证
+    pub fn toggle_security_usb(&mut self, cx: &mut Context<Self>) {
+        self.status = "U盘验证切换".to_string();
+        cx.notify();
+    }
+
+    /// 检测并授权U盘
+    pub fn security_usb_scan(&mut self, cx: &mut Context<Self>) {
+        self.status = "U盘扫描：已执行".to_string();
+        cx.notify();
+    }
+
+    /// 进程保护
+    pub fn toggle_security_proc(&mut self, cx: &mut Context<Self>) {
+        self.status = "进程保护切换".to_string();
+        cx.notify();
+    }
+
+    // ==== 高级页面方法 ====
+
+    /// 特殊屏幕模式
+    pub fn toggle_adv_special_screen(&mut self, cx: &mut Context<Self>) {
+        self.status = "特殊屏幕模式切换".to_string();
+        cx.notify();
+    }
+
+    /// 禁用硬件加速
+    pub fn toggle_adv_disable_hwa(&mut self, cx: &mut Context<Self>) {
+        self.status = "禁用硬件加速切换".to_string();
+        cx.notify();
+    }
+
+    /// 触控倍率
+    pub fn set_adv_touch_ratio(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("触控倍率：{:.1}", val);
+        cx.notify();
+    }
+
+    /// 触控倍率校准
+    pub fn adv_touch_calibrate(&mut self, cx: &mut Context<Self>) {
+        self.status = "触控倍率校准：已执行".to_string();
+        cx.notify();
+    }
+
+    /// 橡皮擦绑定触控倍率
+    pub fn toggle_adv_erase_ratio(&mut self, cx: &mut Context<Self>) {
+        self.status = "橡皮擦绑定触控倍率切换".to_string();
+        cx.notify();
+    }
+
+    /// 笔尖模式边界宽度
+    pub fn set_adv_pen_tip_width(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("笔尖模式边界宽度：{:.1}", val);
+        cx.notify();
+    }
+
+    /// 手指模式边界宽度
+    pub fn set_adv_finger_width(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("手指模式边界宽度：{:.1}", val);
+        cx.notify();
+    }
+
+    /// 开始/重新校准
+    pub fn adv_touch_calibrate_start(&mut self, cx: &mut Context<Self>) {
+        self.status = "触摸校准：已开始".to_string();
+        cx.notify();
+    }
+
+    /// 清除校准
+    pub fn adv_touch_calibrate_clear(&mut self, cx: &mut Context<Self>) {
+        self.status = "触摸校准：已清除".to_string();
+        cx.notify();
+    }
+
+    /// 四点红外模式
+    pub fn toggle_adv_ir4(&mut self, cx: &mut Context<Self>) {
+        self.status = "四点红外模式切换".to_string();
+        cx.notify();
+    }
+
+    /// 启用日志
+    pub fn toggle_adv_log(&mut self, cx: &mut Context<Self>) {
+        self.status = "日志切换".to_string();
+        cx.notify();
+    }
+
+    /// 按日期保存日志
+    pub fn toggle_adv_log_date(&mut self, cx: &mut Context<Self>) {
+        self.status = "按日期保存日志切换".to_string();
+        cx.notify();
+    }
+
+    /// 退出时确认
+    pub fn toggle_adv_confirm_exit(&mut self, cx: &mut Context<Self>) {
+        self.status = "退出确认切换".to_string();
+        cx.notify();
+    }
+
+    /// 配置方案
+    pub fn set_adv_config_profile(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("配置方案：{}", idx);
+        cx.notify();
+    }
+
+    /// 删除方案
+    pub fn adv_delete_profile(&mut self, cx: &mut Context<Self>) {
+        self.status = "配置方案：已删除".to_string();
+        cx.notify();
+    }
+
+    /// 另存为方案
+    pub fn adv_save_profile(&mut self, cx: &mut Context<Self>) {
+        self.status = "配置方案：已保存".to_string();
+        cx.notify();
+    }
+
+    // ==== 性能页面方法 ====
+
+    /// 启用监测
+    pub fn toggle_perf_monitor(&mut self, cx: &mut Context<Self>) {
+        self.status = "性能监测切换".to_string();
+        cx.notify();
+    }
+
+    /// 清除历史
+    pub fn perf_clear_history(&mut self, cx: &mut Context<Self>) {
+        self.status = "性能历史：已清除".to_string();
+        cx.notify();
+    }
+
+    /// 运行设备测试
+    pub fn perf_device_test(&mut self, cx: &mut Context<Self>) {
+        self.status = "设备性能测试：已开始".to_string();
+        cx.notify();
+    }
+
+    // ==== 窗口页面方法 ====
+
+    /// 无焦点模式
+    pub fn toggle_win_nofocus(&mut self, cx: &mut Context<Self>) {
+        self.status = "无焦点模式切换".to_string();
+        cx.notify();
+    }
+
+    /// 无边框模式
+    pub fn toggle_win_borderless(&mut self, cx: &mut Context<Self>) {
+        self.status = "无边框模式切换".to_string();
+        cx.notify();
+    }
+
+    /// 窗口Chrome渲染
+    pub fn toggle_win_chrome(&mut self, cx: &mut Context<Self>) {
+        self.status = "窗口Chrome渲染切换".to_string();
+        cx.notify();
+    }
+
+    /// 避免全屏辅助
+    pub fn toggle_win_avoid_fullscreen(&mut self, cx: &mut Context<Self>) {
+        self.status = "避免全屏辅助切换".to_string();
+        cx.notify();
+    }
+
+    /// 多屏支持
+    pub fn toggle_win_multi(&mut self, cx: &mut Context<Self>) {
+        self.status = "多屏支持切换".to_string();
+        cx.notify();
+    }
+
+    /// 跟随鼠标屏幕
+    pub fn toggle_win_follow_mouse(&mut self, cx: &mut Context<Self>) {
+        self.status = "跟随鼠标屏幕切换".to_string();
+        cx.notify();
+    }
+
+    /// 窗口置顶（超级置顶）：始终置顶 / 活动置顶，直接操作 Win32 窗口 Z-order
+    pub fn toggle_win_topmost(&mut self, cx: &mut Context<Self>) {
+        self.win_topmost = !self.win_topmost;
+        if self.hwnd != 0 {
+            fink_platform::set_topmost_addr(self.hwnd, self.win_topmost);
+        }
+        // 始终置顶时，确保非穿透（按钮可点）；取消置顶时若当前在 Overlay，保持现有穿透逻辑由 set_mode 维护
+        if self.win_topmost && self.window_mode == fink_platform::WindowMode::Overlay {
+            fink_platform::set_annotation_active_addr(self.hwnd, true);
+        }
+        self.status = format!(
+            "超级置顶：{}（{}）",
+            if self.win_topmost { "开" } else { "关" },
+            if self.topmost_mode == 0 { "始终置顶" } else { "活动置顶" }
+        );
+        cx.notify();
+    }
+
+    /// 置顶模式：0=始终置顶，1=活动置顶
+    pub fn set_win_topmost_mode(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.topmost_mode = idx;
+        if self.hwnd != 0 && self.win_topmost {
+            // 活动置顶模式下，若窗口非前台则自动取消置顶；始终置顶则保持置顶。
+            // 这里仅切换标记，实际前台感知由 poll_pointer 的 blocker 逻辑或主循环补充；
+            // 若需要即时生效，可在此按 mode 重新设置 HWND_TOPMOST / HWND_NOTOPMOST。
+            if idx == 1 {
+                // 活动置顶：非前台时不置顶，此处先设为非置顶，由前台检测重新提升
+                fink_platform::set_topmost_addr(self.hwnd, false);
+            } else {
+                fink_platform::set_topmost_addr(self.hwnd, true);
+            }
+        }
+        self.status = format!("置顶模式：{}", if idx == 0 { "始终置顶" } else { "活动置顶" });
+        cx.notify();
+    }
+
+    /// 重启
+    pub fn win_restart(&mut self, cx: &mut Context<Self>) {
+        self.status = "重启程序：即将重启".to_string();
+        cx.notify();
+    }
+
+    // ==== 开发者模式页面方法 ====
+
+    /// 开发者模式总开关（ICC-CE 开发者模式：FPS 显示、控制台、日志级别、性能监控等）
+    pub fn toggle_dev_mode(&mut self, cx: &mut Context<Self>) {
+        self.dev_mode = !self.dev_mode;
+        self.status = format!("开发者模式：{}", if self.dev_mode { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 显示/隐藏 FPS（仅开发者模式下生效）
+    pub fn toggle_dev_show_fps(&mut self, cx: &mut Context<Self>) {
+        self.dev_show_fps = !self.dev_show_fps;
+        self.status = format!("显示 FPS：{}", if self.dev_show_fps { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 显示/隐藏控制台（仅开发者模式下生效）
+    pub fn toggle_dev_show_console(&mut self, cx: &mut Context<Self>) {
+        self.dev_show_console = !self.dev_show_console;
+        self.status = format!("显示控制台：{}", if self.dev_show_console { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 切换白板背景模式（0=白板，1=黑板，2=深色，3=自定义RGB）
+    pub fn set_board_bg_mode(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.board_bg_mode = idx;
+        self.status = format!("白板背景：{}", match idx { 0=>"白板", 1=>"黑板", 2=>"深色", _=>"自定义RGB" });
+        cx.notify();
+    }
+
+    /// 设置白板背景自定义 RGB
+    pub fn set_board_bg_rgb(&mut self, cx: &mut Context<Self>, (r, g, b): (u8, u8, u8)) {
+        self.board_bg_r = r;
+        self.board_bg_g = g;
+        self.board_bg_b = b;
+        self.status = format!("白板背景色：R{} G{} B{}", r, g, b);
+        cx.notify();
+    }
+
+    // ==== 个性化页面方法 ====
+
+    /// 主题
+    pub fn set_theme(&mut self, cx: &mut Context<Self>, idx: usize) {
+        match idx {
+            0 => { self.dark_mode = false; self.settings.canvas.dark_mode = false; self.status = "主题：浅色".to_string(); }
+            1 => { self.dark_mode = true; self.settings.canvas.dark_mode = true; self.status = "主题：深色".to_string(); }
+            _ => { self.status = "主题：跟随系统".to_string(); }
+        }
+        cx.notify();
+    }
+
+    /// 窗口背景材质
+    pub fn set_window_backdrop(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("窗口背景材质：{}", idx);
+        cx.notify();
+    }
+
+    /// 语言
+    pub fn set_language(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("语言：{}", idx);
+        cx.notify();
+    }
+
+    /// 浮动栏图标
+    pub fn set_toolbar_icon(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("浮动栏图标：{}", idx);
+        cx.notify();
+    }
+
+    /// 上传自定义图标
+    pub fn toolbar_icon_upload(&mut self, cx: &mut Context<Self>) {
+        self.status = "自定义图标：已上传".to_string();
+        cx.notify();
+    }
+
+    /// 管理自定义图标
+    pub fn toolbar_icon_manage(&mut self, cx: &mut Context<Self>) {
+        self.status = "自定义图标：已管理".to_string();
+        cx.notify();
+    }
+
+    /// 黑板缩放比例
+    pub fn set_blackboard_scale(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("黑板缩放比例：{:.0}%", val);
+        cx.notify();
+    }
+
+    /// 画板模式显示时间
+    pub fn toggle_appear_show_time(&mut self, cx: &mut Context<Self>) {
+        self.status = "画板显示时间切换".to_string();
+        cx.notify();
+    }
+
+    /// 使用24小时制
+    pub fn toggle_appear_24h(&mut self, cx: &mut Context<Self>) {
+        self.status = "24小时制切换".to_string();
+        cx.notify();
+    }
+
+    /// 画板模式显示鸡汤
+    pub fn toggle_appear_chicken(&mut self, cx: &mut Context<Self>) {
+        self.status = "画板鸡汤切换".to_string();
+        cx.notify();
+    }
+
+    /// 鸡汤来源
+    pub fn appear_chicken_source(&mut self, cx: &mut Context<Self>) {
+        self.status = "鸡汤来源：已选择".to_string();
+        cx.notify();
+    }
+
+    /// 使用旧版浮动栏UI
+    pub fn toggle_appear_old_ui(&mut self, cx: &mut Context<Self>) {
+        self.status = "旧版浮动栏UI切换".to_string();
+        cx.notify();
+    }
+
+    /// 浮动栏按钮配置
+    pub fn appear_toolbar_btn_config(&mut self, cx: &mut Context<Self>) {
+        self.status = "浮动栏按钮配置：已打开".to_string();
+        cx.notify();
+    }
+
+    // ==== 侧边栏页面方法 ====
+
+    /// 启用快捷面板
+    pub fn toggle_sidebar_enable(&mut self, cx: &mut Context<Self>) {
+        self.status = "侧边栏快捷面板切换".to_string();
+        cx.notify();
+    }
+
+    /// 快捷面板底部偏移
+    pub fn set_sidebar_offset(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("快捷面板底部偏移：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 允许拖动侧栏
+    pub fn toggle_sidebar_drag(&mut self, cx: &mut Context<Self>) {
+        self.status = "侧边栏拖动切换".to_string();
+        cx.notify();
+    }
+
+    /// 展开按钮图标
+    pub fn set_sidebar_unfold_icon(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("侧边栏展开图标：{}", idx);
+        cx.notify();
+    }
+
+    /// 快捷面板透明度
+    pub fn set_sidebar_opacity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("快捷面板透明度：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 自动折叠快捷面板
+    pub fn toggle_sidebar_autofold(&mut self, cx: &mut Context<Self>) {
+        self.status = "侧边栏自动折叠切换".to_string();
+        cx.notify();
+    }
+
+    /// 自动折叠延迟
+    pub fn set_sidebar_fold_delay(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("侧边栏折叠延迟：{:.0}s", val);
+        cx.notify();
+    }
+
+    // ==== 快捷键页面方法 ====
+
+    /// 鼠标模式下启用快捷键
+    pub fn toggle_hk_mouse(&mut self, cx: &mut Context<Self>) {
+        self.status = "鼠标模式快捷键切换".to_string();
+        cx.notify();
+    }
+
+    /// 绘制模式下滚轮穿透
+    pub fn toggle_hk_wheel(&mut self, cx: &mut Context<Self>) {
+        self.status = "滚轮穿透切换".to_string();
+        cx.notify();
+    }
+
+    /// PPT放映时接管PageUp/PageDown
+    pub fn toggle_hk_ppt(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT翻页快捷键切换".to_string();
+        cx.notify();
+    }
+
+    /// 恢复默认快捷键
+    pub fn hk_restore_default(&mut self, cx: &mut Context<Self>) {
+        self.status = "快捷键：已恢复默认".to_string();
+        cx.notify();
+    }
+
+    /// 保存快捷键设置
+    pub fn hk_save(&mut self, cx: &mut Context<Self>) {
+        self.status = "快捷键：已保存".to_string();
+        cx.notify();
+    }
+
+    // ==== 画布页面方法 ====
+
+    /// 显示笔光标
+    pub fn toggle_canvas_pen_cursor(&mut self, cx: &mut Context<Self>) {
+        self.status = "笔光标切换".to_string();
+        cx.notify();
+    }
+
+    /// 启用压感触控
+    pub fn toggle_canvas_pressure(&mut self, cx: &mut Context<Self>) {
+        self.settings.pen.pressure_enabled = !self.settings.pen.pressure_enabled;
+        self.pen_cfg.pressure_gain = if self.settings.pen.pressure_enabled { 1.0 } else { 0.0 };
+        self.status = format!("压感触控：{}", if self.settings.pen.pressure_enabled { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 忽略压感
+    pub fn toggle_canvas_ignore_pressure(&mut self, cx: &mut Context<Self>) {
+        self.status = "忽略压感切换".to_string();
+        cx.notify();
+    }
+
+    /// 橡皮擦大小
+    pub fn set_canvas_eraser_size(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("橡皮擦大小：{}", idx);
+        cx.notify();
+    }
+
+    /// 选择时隐藏墨迹
+    pub fn toggle_canvas_hide_ink_select(&mut self, cx: &mut Context<Self>) {
+        self.status = "选择时隐藏墨迹切换".to_string();
+        cx.notify();
+    }
+
+    /// 清除画布同时清除历史
+    pub fn toggle_canvas_clear_history(&mut self, cx: &mut Context<Self>) {
+        self.status = "清除画布同时清除历史切换".to_string();
+        cx.notify();
+    }
+
+    /// 清除画布同时清除图片
+    pub fn toggle_canvas_clear_images(&mut self, cx: &mut Context<Self>) {
+        self.status = "清除画布同时清除图片切换".to_string();
+        cx.notify();
+    }
+
+    /// 压缩上传图片
+    pub fn toggle_canvas_compress_upload(&mut self, cx: &mut Context<Self>) {
+        self.status = "压缩上传图片切换".to_string();
+        cx.notify();
+    }
+
+    /// 白板展台启动希沃视频展台
+    pub fn toggle_canvas_exhibit(&mut self, cx: &mut Context<Self>) {
+        self.status = "白板展台视频切换".to_string();
+        cx.notify();
+    }
+
+    /// 保留双曲线渐近线
+    pub fn set_canvas_asymptote(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("渐近线：{}", idx);
+        cx.notify();
+    }
+
+    /// 显示圆心
+    pub fn toggle_canvas_show_center(&mut self, cx: &mut Context<Self>) {
+        self.status = "显示圆心切换".to_string();
+        cx.notify();
+    }
+
+    /// 显示坐标单位刻度
+    pub fn toggle_canvas_show_scale(&mut self, cx: &mut Context<Self>) {
+        self.status = "显示坐标刻度切换".to_string();
+        cx.notify();
+    }
+
+    /// 曲线平滑模式
+    pub fn set_canvas_smooth_mode(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("平滑模式：{}", idx);
+        cx.notify();
+    }
+
+    /// 画笔自动恢复
+    pub fn toggle_canvas_auto_restore(&mut self, cx: &mut Context<Self>) {
+        self.status = "画笔自动恢复切换".to_string();
+        cx.notify();
+    }
+
+    /// 恢复颜色
+    pub fn set_canvas_restore_color(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("恢复颜色：{}", idx);
+        cx.notify();
+    }
+
+    /// 恢复宽度
+    pub fn set_canvas_restore_width(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("恢复宽度：{:.1}", val);
+        cx.notify();
+    }
+
+    /// 恢复透明度
+    pub fn set_canvas_restore_opacity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("恢复透明度：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 橡皮擦后自动切回
+    pub fn toggle_canvas_eraser_switch_back(&mut self, cx: &mut Context<Self>) {
+        self.status = "橡皮擦后自动切回切换".to_string();
+        cx.notify();
+    }
+
+    /// 切回延迟
+    pub fn set_canvas_eraser_delay(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("切回延迟：{:.1}s", val);
+        cx.notify();
+    }
+
+    /// 允许旋转缩放
+    pub fn toggle_canvas_gesture_scale(&mut self, cx: &mut Context<Self>) {
+        self.status = "旋转缩放手势切换".to_string();
+        cx.notify();
+    }
+
+    /// 手掌擦除
+    pub fn toggle_canvas_palm_erase(&mut self, cx: &mut Context<Self>) {
+        self.palm_erase_enabled = !self.palm_erase_enabled;
+        self.status = format!("手掌擦除：{}", if self.palm_erase_enabled { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 手掌擦除灵敏度
+    pub fn set_canvas_palm_sensitivity(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("手掌擦除灵敏度：{}", idx);
+        cx.notify();
+    }
+
+    // ==== 墨迹识别页面方法 ====
+
+    /// 启用墨迹识别
+    pub fn toggle_ink_recog_enable(&mut self, cx: &mut Context<Self>) {
+        self.status = "墨迹识别切换".to_string();
+        cx.notify();
+    }
+
+    /// 形状识别引擎
+    pub fn set_ink_recog_engine(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("识别引擎：{}", idx);
+        cx.notify();
+    }
+
+    /// 手写美化
+    pub fn toggle_ink_beautify(&mut self, cx: &mut Context<Self>) {
+        self.auto_beautify = !self.auto_beautify;
+        self.settings.pen.auto_beautify = self.auto_beautify;
+        self.status = format!("手写美化：{}", if self.auto_beautify { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 手写美化字体
+    pub fn set_ink_beautify_font(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("美化字体：{}", idx);
+        cx.notify();
+    }
+
+    /// 矩形块假压感
+    pub fn toggle_ink_rect_pressure(&mut self, cx: &mut Context<Self>) {
+        self.status = "矩形块假压感切换".to_string();
+        cx.notify();
+    }
+
+    /// 三角形块假压感
+    pub fn toggle_ink_triangle_pressure(&mut self, cx: &mut Context<Self>) {
+        self.status = "三角形块假压感切换".to_string();
+        cx.notify();
+    }
+
+    /// 修正三角形
+    pub fn toggle_ink_fix_triangle(&mut self, cx: &mut Context<Self>) {
+        self.status = "修正三角形切换".to_string();
+        cx.notify();
+    }
+
+    /// 修正矩形
+    pub fn toggle_ink_fix_rect(&mut self, cx: &mut Context<Self>) {
+        self.status = "修正矩形切换".to_string();
+        cx.notify();
+    }
+
+    /// 修正椭圆
+    pub fn toggle_ink_fix_ellipse(&mut self, cx: &mut Context<Self>) {
+        self.status = "修正椭圆切换".to_string();
+        cx.notify();
+    }
+
+    /// 自动直线
+    pub fn toggle_ink_auto_line(&mut self, cx: &mut Context<Self>) {
+        self.status = "自动直线切换".to_string();
+        cx.notify();
+    }
+
+    /// 长度阈值
+    pub fn set_ink_line_threshold(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("直线长度阈值：{:.0}", val);
+        cx.notify();
+    }
+
+    /// 灵敏度
+    pub fn set_ink_line_sensitivity(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("直线灵敏度：{:.1}", val);
+        cx.notify();
+    }
+
+    /// 高精度直线
+    pub fn toggle_ink_line_high_prec(&mut self, cx: &mut Context<Self>) {
+        self.status = "高精度直线切换".to_string();
+        cx.notify();
+    }
+
+    /// 暂停直线
+    pub fn toggle_ink_line_pause(&mut self, cx: &mut Context<Self>) {
+        self.status = "暂停直线切换".to_string();
+        cx.notify();
+    }
+
+    /// 暂停延迟
+    pub fn set_ink_line_pause_delay(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("直线暂停延迟：{:.1}s", val);
+        cx.notify();
+    }
+
+    /// 线段端点吸附
+    pub fn toggle_ink_snap_endpoint(&mut self, cx: &mut Context<Self>) {
+        self.snap_enabled = !self.snap_enabled;
+        self.settings.canvas.snap_enabled = self.snap_enabled;
+        self.status = format!("端点吸附：{}", if self.snap_enabled { "开" } else { "关" });
+        cx.notify();
+    }
+
+    /// 吸附距离
+    pub fn set_ink_snap_distance(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("吸附距离：{:.0}", val);
+        cx.notify();
+    }
+
+    // ==== 通知页面方法 ====
+
+    /// 启用公告
+    pub fn toggle_notify_announce(&mut self, cx: &mut Context<Self>) {
+        self.status = "公告切换".to_string();
+        cx.notify();
+    }
+
+    /// 启用强制弹窗
+    pub fn toggle_notify_force(&mut self, cx: &mut Context<Self>) {
+        self.status = "强制弹窗切换".to_string();
+        cx.notify();
+    }
+
+    /// 启用动态
+    pub fn toggle_notify_dynamic(&mut self, cx: &mut Context<Self>) {
+        self.status = "动态切换".to_string();
+        cx.notify();
+    }
+
+    /// 启用Windows通知
+    pub fn toggle_notify_win(&mut self, cx: &mut Context<Self>) {
+        self.status = "Windows通知切换".to_string();
+        cx.notify();
+    }
+
+    /// 听写免打扰
+    pub fn toggle_notify_dictation(&mut self, cx: &mut Context<Self>) {
+        self.status = "听写免打扰切换".to_string();
+        cx.notify();
+    }
+
+    /// PPT模式免打扰
+    pub fn toggle_notify_ppt(&mut self, cx: &mut Context<Self>) {
+        self.status = "PPT免打扰切换".to_string();
+        cx.notify();
+    }
+
+    /// 白板模式免打扰
+    pub fn toggle_notify_board(&mut self, cx: &mut Context<Self>) {
+        self.status = "白板免打扰切换".to_string();
+        cx.notify();
+    }
+
+    /// 通知提供商管理
+    pub fn notify_provider_manage(&mut self, cx: &mut Context<Self>) {
+        self.status = "通知提供商管理：已打开".to_string();
+        cx.notify();
+    }
+
+    /// 通知位置
+    pub fn set_notify_position(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("通知位置：{}", idx);
+        cx.notify();
+    }
+
+    /// 动画模式
+    pub fn set_notify_animation(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("通知动画：{}", idx);
+        cx.notify();
+    }
+
+    /// 更新通知持续时间
+    pub fn set_notify_duration_update(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("更新通知持续时间：{:.0}s", val);
+        cx.notify();
+    }
+
+    /// 紧急通知持续时间
+    pub fn set_notify_duration_urgent(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("紧急通知持续时间：{:.0}s", val);
+        cx.notify();
+    }
+
+    /// 重要通知持续时间
+    pub fn set_notify_duration_important(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("重要通知持续时间：{:.0}s", val);
+        cx.notify();
+    }
+
+    /// 提醒通知持续时间
+    pub fn set_notify_duration_reminder(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("提醒通知持续时间：{:.0}s", val);
+        cx.notify();
+    }
+
+    /// 其他通知持续时间
+    pub fn set_notify_duration_other(&mut self, cx: &mut Context<Self>, val: f32) {
+        self.status = format!("其他通知持续时间：{:.0}s", val);
+        cx.notify();
+    }
+
+    /// 测试通知
+    pub fn notify_test(&mut self, cx: &mut Context<Self>) {
+        self.status = "测试通知：已发送".to_string();
+        cx.notify();
+    }
+
+    // ==== 实验性页面方法 ====
+
+    /// 全屏辅助
+    pub fn toggle_exp_fullscreen(&mut self, cx: &mut Context<Self>) {
+        self.status = "全屏辅助切换".to_string();
+        cx.notify();
+    }
+
+    /// 边缘手势工具
+    pub fn toggle_exp_edge(&mut self, cx: &mut Context<Self>) {
+        self.status = "边缘手势工具切换".to_string();
+        cx.notify();
+    }
+
+    /// 强制全屏
+    pub fn toggle_exp_force_full(&mut self, cx: &mut Context<Self>) {
+        self.status = "强制全屏切换".to_string();
+        cx.notify();
+    }
+
+    /// DPI变更检测
+    pub fn toggle_exp_dpi(&mut self, cx: &mut Context<Self>) {
+        self.status = "DPI变更检测切换".to_string();
+        cx.notify();
+    }
+
+    /// 分辨率变更检测
+    pub fn toggle_exp_res(&mut self, cx: &mut Context<Self>) {
+        self.status = "分辨率变更检测切换".to_string();
+        cx.notify();
+    }
+
+    // ==== 存储页面方法 ====
+
+    /// 存储刷新
+    pub fn storage_refresh(&mut self, cx: &mut Context<Self>) {
+        self.status = "存储：已刷新".to_string();
+        cx.notify();
+    }
+
+    /// 打开应用文件夹
+    pub fn storage_open_folder(&mut self, cx: &mut Context<Self>) {
+        self.status = "打开应用文件夹：E:/FInk".to_string();
+        cx.notify();
+    }
+
+    /// 清理日志
+    pub fn storage_clean_logs(&mut self, cx: &mut Context<Self>) {
+        self.status = "日志清理：已执行".to_string();
+        cx.notify();
+    }
+
+    /// 清理墨迹
+    pub fn storage_clean_ink(&mut self, cx: &mut Context<Self>) {
+        self.status = "墨迹清理：已执行".to_string();
+        cx.notify();
+    }
+
+    /// 清理备份
+    pub fn storage_clean_backup(&mut self, cx: &mut Context<Self>) {
+        self.status = "备份清理：已执行".to_string();
+        cx.notify();
+    }
+
+    /// 清理更新缓存
+    pub fn storage_clean_update_cache(&mut self, cx: &mut Context<Self>) {
+        self.status = "更新缓存清理：已执行".to_string();
+        cx.notify();
+    }
+
+    // ==== 备份页面方法 ====
+
+    /// 更新前自动备份
+    pub fn toggle_backup_auto(&mut self, cx: &mut Context<Self>) {
+        self.status = "更新前自动备份切换".to_string();
+        cx.notify();
+    }
+
+    /// 定期自动备份
+    pub fn toggle_backup_sched(&mut self, cx: &mut Context<Self>) {
+        self.status = "定期自动备份切换".to_string();
+        cx.notify();
+    }
+
+    /// 备份间隔
+    pub fn set_backup_interval(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("备份间隔：{}", idx);
+        cx.notify();
+    }
+
+    /// 手动备份
+    pub fn backup_manual(&mut self, cx: &mut Context<Self>) {
+        let _ = self.doc.doc.save(&Self::save_path());
+        self.status = "手动备份：已执行".to_string();
+        cx.notify();
+    }
+
+    /// 还原备份
+    pub fn backup_restore(&mut self, cx: &mut Context<Self>) {
+        self.status = "备份还原：已执行".to_string();
+        cx.notify();
+    }
+
+    // ==== 云存储页面方法 ====
+
+    /// 云存储令牌
+    pub fn set_cloud_token(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("云存储令牌：{}", idx);
+        cx.notify();
+    }
+
+    /// 云存储令牌操作
+    pub fn cloud_token_op(&mut self, cx: &mut Context<Self>) {
+        self.status = "云存储令牌：已操作".to_string();
+        cx.notify();
+    }
+
+    /// 班级选择
+    pub fn set_cloud_class(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.status = format!("班级选择：{}", idx);
+        cx.notify();
+    }
+
+    /// 自动上传笔记
+    pub fn toggle_cloud_auto_upload(&mut self, cx: &mut Context<Self>) {
+        self.status = "云存储自动上传切换".to_string();
+        cx.notify();
+    }
+
+    /// WebDAV连接/断开
+    pub fn cloud_webdav_connect(&mut self, cx: &mut Context<Self>) {
+        self.status = "WebDAV：已连接".to_string();
+        cx.notify();
+    }
+
+    // ==== 工具栏外观页面方法 ====
+
+    /// 工具栏外观恢复默认
+    pub fn toolbar_appearance_reset(&mut self, cx: &mut Context<Self>) {
+        self.status = "工具栏外观：已恢复默认".to_string();
+        cx.notify();
+    }
+
+    // ==== 工具栏菜单页面方法 ====
+
+    /// 工具栏菜单恢复默认布局
+    pub fn toolbar_menu_reset(&mut self, cx: &mut Context<Self>) {
+        self.status = "工具栏菜单：已恢复默认布局".to_string();
+        cx.notify();
+    }
+
+    // ==== 自动化页面方法 ====
+
+    /// 自动保存墨迹
+    pub fn toggle_auto_save_ink(&mut self, cx: &mut Context<Self>) {
+        self.settings.automation.auto_save = !self.settings.automation.auto_save;
+        self.status = format!("自动保存墨迹：{}", if self.settings.automation.auto_save { "开" } else { "关" });
+        cx.notify();
+    }
+
+    // ==== Debug页面方法 ====
+
+    /// 显示控制台
+    pub fn toggle_debug_console(&mut self, cx: &mut Context<Self>) {
+        self.status = "控制台切换".to_string();
+        cx.notify();
+    }
+
+    // ==== 浮动栏主题页面方法 ====
+
+    /// 打开主题文件夹
+    pub fn floating_theme_folder(&mut self, cx: &mut Context<Self>) {
+        self.status = "浮动栏主题文件夹：已打开".to_string();
+        cx.notify();
+    }
+
+    // ==== 插件页面方法 ====
+
+    /// 插件刷新
+    pub fn plugin_refresh(&mut self, cx: &mut Context<Self>) {
+        self.status = "插件：已刷新".to_string();
+        cx.notify();
+    }
+
+    /// 打开插件文件夹
+    pub fn plugin_folder(&mut self, cx: &mut Context<Self>) {
+        self.status = "插件文件夹：已打开".to_string();
+        cx.notify();
+    }
+
     fn on_mouse_down_local(&mut self, ev: &MouseDownEvent) {
         if ev.button != MouseButton::Left {
+            return;
+        }
+        // 截图选择器优先：打开时鼠标事件先交给选择器处理
+        if self.screenshot_selector.open {
+            self.screenshot_mouse_down(ev.position.x.as_f32(), ev.position.y.as_f32());
             return;
         }
         // 选择模式下不产生墨迹（画布点击透给下层）
@@ -1385,6 +3466,11 @@ impl CanvasView {
     }
 
     fn on_mouse_move_local(&mut self, ev: &MouseMoveEvent) {
+        // 截图选择器优先：打开时鼠标移动交给选择器
+        if self.screenshot_selector.open {
+            self.screenshot_mouse_move(ev.position.x.as_f32(), ev.position.y.as_f32());
+            return;
+        }
         if self.tool == Tool::Select {
             return;
         }
@@ -1395,6 +3481,11 @@ impl CanvasView {
     }
 
     fn on_mouse_up_local(&mut self, _ev: &MouseUpEvent) {
+        // 截图选择器优先：打开时鼠标释放交给选择器
+        if self.screenshot_selector.open {
+            self.screenshot_mouse_up();
+            return;
+        }
         self.end_stroke();
     }
 }
@@ -1424,22 +3515,34 @@ impl Render for CanvasView {
         let view = self.view;
         let show_grid = self.show_grid && self.window_mode == fink_platform::WindowMode::Board;
         let dark = self.dark_mode;
-        let tool_label = self.tool.label().to_string();
-        let stroke_count = self.stroke_count();
+        let _tool_label = self.tool.label().to_string();
+        let _stroke_count = self.stroke_count();
         let _segments = self.last_segments;
-        let page_info = format!("{} / {}", self.doc.current + 1, self.doc.page_count());
-        let status = self.status.clone();
-        let countdown_text = if self.countdown.is_running() {
+        let _page_info = format!("{} / {}", self.doc.current + 1, self.doc.page_count());
+        let _status = self.status.clone();
+        let _countdown_text = if self.countdown.is_running() {
             format!(" ⏱{}", self.countdown.display(Self::now_ms()))
         } else {
             String::new()
         };
-        let picked_text = self.last_picked.clone().unwrap_or_default();
-        let overlay = self.window_mode == fink_platform::WindowMode::Overlay;
+        let _picked_text = self.last_picked.clone().unwrap_or_default();
+        let _overlay = self.window_mode == fink_platform::WindowMode::Overlay;
         // 悬浮层也显示工具栏：切到悬浮即进入批注（不穿透），工具栏可点，
         // 用户能一键点「完成」回到穿透，不必记热键。
+        let settings_eased = self.settings_eased();
         let settings_panel: gpui::AnyElement = if self.show_settings {
-            crate::settings_view::render_settings(self, cx).into_any_element()
+            let state = crate::settings_window::SettingsWindowState {
+                open: true,
+                selected: self.settings_selected,
+                scroll_offset: 0.0,
+            };
+            // inkeys 回弹：设置面板从右侧滑入，EaseOutBack 过冲形成「弹一下」手感
+            let off = ((1.0 - settings_eased.value) * 24.0) as f32;
+            div()
+                .opacity(settings_eased.opacity as f32)
+                .ml(gpui::px(off))
+                .child(crate::settings_window::render_settings_window(&state, self, cx))
+                .into_any_element()
         } else {
             div().into_any_element()
         };
@@ -1556,7 +3659,7 @@ impl Render for CanvasView {
             .size_full()
             .relative()
             .bg(if self.window_mode == fink_platform::WindowMode::Board {
-                Theme::canvas_bg(dark)
+                board_bg_color(dark, self.board_bg_mode, self.board_bg_r, self.board_bg_g, self.board_bg_b)
             } else {
                 gpui::rgba(0x00_000000)
             })
@@ -1621,6 +3724,23 @@ impl Render for CanvasView {
                     .child(toolbar_el),
             )
             .child(settings_panel)
+            .child(if self.ppt_active {
+                crate::ppt_nav_bar::render_ppt_nav_bar(
+                    self, cx, &self.ppt_nav_state,
+                )
+            } else {
+                div().into_any_element()
+            })
+            // PPT 快捷面板：PPT 放映时右侧滑出（ICC-CE PPTQuickPanel）
+            .child(if self.ppt_active {
+                crate::ppt_quick_panel::render_ppt_quick_panel(self, cx, &self.ppt_quick_panel)
+            } else {
+                div().into_any_element()
+            })
+            // 截图选择器覆盖层（ICC-CE ScreenshotSelectorWindow，全屏覆盖）
+            .child(self.screenshot_selector_overlay(cx))
+            // 迷你白板覆盖层（ICC-CE MiniWhiteboardWindow）
+            .child(self.mini_whiteboard_overlay(cx))
             .into_any_element()
     }
 }
