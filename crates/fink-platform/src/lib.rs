@@ -12,11 +12,13 @@ pub mod gesture;
 pub mod screenshot;
 pub mod hotkey;
 pub mod camera;
+pub mod audio;
 pub mod blocker;
 pub mod logging;
 pub mod single_instance;
 pub mod tray;
 pub mod ppt;
+pub mod webdav;
 
 /// 当前 UNIX 毫秒（供日志与时间戳用）
 pub fn now_ms_u64() -> u64 {
@@ -37,9 +39,10 @@ pub use window_ctl::{
     unregister_hotkey,
     WindowMode, MOD_ALT_KEY, MOD_CTRL, MOD_SHIFT_KEY,
 };
-pub use screenshot::{capture_screen, save_bmp, screenshot_path, CapturedImage};
+pub use screenshot::{capture_screen, capture_region, save_bmp, screenshot_path, CapturedImage};
 pub use hotkey::{Hotkey, HotkeyAction, HotkeyConfig, parse_hotkey};
 pub use camera::{ExhibitInput, crop, grab_frame};
+pub use audio::{get_volume, set_volume, is_muted, set_mute};
 pub use blocker::{
     default_rules, foreground_window, resolve_action, BlockAction, BlockRule, ForegroundWindow,
     TopmostVote,

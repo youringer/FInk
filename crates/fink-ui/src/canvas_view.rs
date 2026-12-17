@@ -223,6 +223,20 @@ pub struct CanvasView {
     pub ppt_total_slides: usize,
     /// 上次 PPT 轮询时刻（毫秒），用于限制联动检测频率
     last_ppt_poll_ms: f64,
+    /// WebDAV 云存储客户端（ICC-CE 云存储/WebDAV 对应）
+    pub webdav_client: Option<fink_platform::webdav::WebDavClient>,
+    /// WebDAV 是否已连接
+    pub webdav_connected: bool,
+    /// WebDAV 上次错误信息
+    pub webdav_status: String,
+    /// WebDAV 服务器 URL
+    pub webdav_url: String,
+    /// WebDAV 用户名
+    pub webdav_user: String,
+    /// WebDAV 密码
+    pub webdav_password: String,
+    /// WebDAV 根目录
+    pub webdav_root: String,
     /// 是否显示设置面板
     pub show_settings: bool,
     /// 设置面板选中的页面标签
@@ -450,6 +464,13 @@ impl CanvasView {
             ppt_current_slide: 0,
             ppt_total_slides: 0,
             last_ppt_poll_ms: 0.0,
+            webdav_client: None,
+            webdav_connected: false,
+            webdav_status: "未连接".to_string(),
+            webdav_url: String::new(),
+            webdav_user: String::new(),
+            webdav_password: String::new(),
+            webdav_root: "/".to_string(),
         };
         // 启动时恢复：静默加载上次设置与文档（AppSettings.restore_on_start）
         if let Ok(s) = AppSettings::load(&AppSettings::config_path()) {
@@ -3409,7 +3430,36 @@ impl CanvasView {
 
     /// WebDAV连接/断开
     pub fn cloud_webdav_connect(&mut self, cx: &mut Context<Self>) {
-        self.status = "WebDAV：已连接".to_string();
+        if self.webdav_connected {
+            if let Some(client) = self.webdav_client.as_mut() {
+                client.disconnect();
+            }
+            self.webdav_client = None;
+            self.webdav_connected = false;
+            self.webdav_status = "WebDAV：已断开".to_string();
+            self.status = self.webdav_status.clone();
+        } else {
+            let config = fink_platform::webdav::WebDavConfig {
+                url: self.webdav_url.clone(),
+                user: self.webdav_user.clone(),
+                password: self.webdav_password.clone(),
+                root: self.webdav_root.clone(),
+            };
+            let mut client = fink_platform::webdav::WebDavClient::new(config);
+            match client.connect() {
+                Ok(()) => {
+                    self.webdav_connected = true;
+                    self.webdav_client = Some(client);
+                    self.webdav_status = "WebDAV：已连接".to_string();
+                }
+                Err(e) => {
+                    self.webdav_connected = false;
+                    self.webdav_client = None;
+                    self.webdav_status = format!("WebDAV：连接失败 - {}", e);
+                }
+            }
+            self.status = self.webdav_status.clone();
+        }
         cx.notify();
     }
 

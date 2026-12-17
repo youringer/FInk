@@ -12,5 +12,6 @@ winapi = { version = "0.3", features = [
     "winuser", "winnt", "windef", "minwindef", "handleapi",
     "libloaderapi", "processthreadsapi", "winerror", "std", "commctrl", "securitybaseapi",
     "wingdi", "shellapi", "synchapi", "errhandlingapi",
-    "ole2", "oleauto", "rpc", "combaseapi",
+    "ole2", "oleauto", "rpc", "combaseapi", "mmsystem",
 ] }
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }

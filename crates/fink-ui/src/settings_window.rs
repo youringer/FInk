@@ -1397,7 +1397,7 @@ fn render_backup(_view: &CanvasView, cx: &mut Context<CanvasView>, dark: bool) -
 }
 
 /// 云存储 —— 对照 ICC-CE CloudStoragePage.xaml
-fn render_cloud_storage(_view: &CanvasView, cx: &mut Context<CanvasView>, dark: bool) -> gpui::AnyElement {
+fn render_cloud_storage(view: &CanvasView, cx: &mut Context<CanvasView>, dark: bool) -> gpui::AnyElement {
     div()
         .flex().flex_col().gap(px(10.))
         .child(div().text_size(px(15.)).text_color(Theme::ink(dark)).child("云存储管理"))
@@ -1411,7 +1411,7 @@ fn render_cloud_storage(_view: &CanvasView, cx: &mut Context<CanvasView>, dark: 
             "已保存令牌",
             "无",
             "set-cloud-token",
-            _view,
+            view,
             cx,
             &["无", "令牌1", "令牌2"],
             |v, cx, idx| v.set_cloud_token(cx, idx),
@@ -1423,19 +1423,24 @@ fn render_cloud_storage(_view: &CanvasView, cx: &mut Context<CanvasView>, dark: 
             "班级选择",
             "无",
             "set-cloud-class",
-            _view,
+            view,
             cx,
             &["无", "班级A", "班级B", "班级C"],
             |v, cx, idx| v.set_cloud_class(cx, idx),
         ))
-        .child(settings_toggle("自动上传笔记", false, "set-cloud-auto-upload", _view, cx, |v, cx| v.toggle_cloud_auto_upload(cx)))
+        .child(settings_toggle("自动上传笔记", false, "set-cloud-auto-upload", view, cx, |v, cx| v.toggle_cloud_auto_upload(cx)))
         .child(settings_section("WebDAV", dark))
         .child(settings_section("WebDAV 设置", dark))
-        .child(settings_row("WebDAV URL", "待输入", dark))
-        .child(settings_row("用户名", "待输入", dark))
-        .child(settings_row("密码", "●●●●●●", dark))
-        .child(settings_row("根目录", "/", dark))
+        .child(settings_row("WebDAV URL", &view.webdav_url, dark))
+        .child(settings_row("用户名", &view.webdav_user, dark))
+        .child(settings_row("密码", if view.webdav_password.is_empty() { "●●●●●●" } else { "已设置" }, dark))
+        .child(settings_row("根目录", &view.webdav_root, dark))
         .child(settings_button("操作", "连接/断开", dark, cx, |v, cx| v.cloud_webdav_connect(cx)))
+        .child(if view.webdav_connected {
+            div().text_size(px(12.)).text_color(Theme::ink(dark)).child("状态：已连接").into_any_element()
+        } else {
+            div().text_size(px(12.)).text_color(Theme::muted(dark)).child("状态：未连接").into_any_element()
+        })
         .into_any_element()
 }
 

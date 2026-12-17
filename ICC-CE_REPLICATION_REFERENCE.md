@@ -10,7 +10,7 @@
 | GitHub | `youringer/FInk` (GPL-3.0) |
 | 技术栈 | Rust + GPUI (0.3.11 本地补丁版 `third_party/gpui-pre`) + Win32 |
 | 构建环境 | `scripts/env.bat` (CARGO_HOME=E:\cargo-home, CARGO_TARGET_DIR=E:\FInk\target), MinGW dlltool 在 `D:\arke\tools\mingw\mingw64\bin` |
-| 版本号 | 1.3.21 (独立管理，不受 LumenView 约束) |
+| 版本号 | 1.3.22 (独立管理，不受 LumenView 约束) |
 | 硬约束 | 放 E 盘，C 盘剩余约 600MB 绝不能占用；GPUI exe manifest 的 Common-Controls v6 SxS 依赖**绝不能删** |
 
 ## ICC-CE 三种工作模式
@@ -38,8 +38,8 @@
 | Win32 指针输入 | `crates/fink-platform/src/win32_input.rs` | ✅ | SetWindowSubclass，拦截 WM_POINTER* |
 | 安装包 | `installer/FInk.iss` | ✅ | Inno Setup 6.7.3，版本 1.3.20 |
 | 更新清单 | `updates/manifest.json` | ✅ | 已修复 JSON 语法错误 |
-| 下载页 | `web/download.html` | ⚠️ | 已部署 Cloudflare Pages，但仍硬编码 v1.3.5，需改为 GitHub API 自动获取 |
-| GitHub Actions CI | `.github/workflows/build-ipa.yml` | ⚠️ | run #34 Queued 中，调试 commit 8285ebc 已推送 |
+| 下载页 | `web/download.html` | ✅ | 已部署 Cloudflare Pages，GitHub API 自动获取最新版本（无硬编码） |
+| GitHub Actions CI | `.github/workflows/build.yml` | ✅ | 已增加 `contents: write` 权限，Release 创建 + 资产上传步骤 |
 
 ## 闪退修复（已完成）
 
