@@ -31,19 +31,21 @@ pub struct CapturedImage {
 pub fn capture_screen() -> Result<CapturedImage> {
     let width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    if width <= 0 || height <= 0 {
-        return Err(anyhow!("无法获取屏幕尺寸"));
-    }
-    let w = width as u32;
-    let h = height as u32;
+    capture_region(0, 0, width as u32, height as u32)
+}
 
+/// 抓取指定屏幕矩形区域（Win32 GDI，无第三方依赖）
+pub fn capture_region(x: i32, y: i32, width: u32, height: u32) -> Result<CapturedImage> {
+    if width == 0 || height == 0 {
+        return Err(anyhow!("区域尺寸非法"));
+    }
     unsafe {
         let screen_dc: HDC = GetDC(std::ptr::null_mut() as HWND);
         if screen_dc.is_null() {
             return Err(anyhow!("GetDC 失败"));
         }
         let mem_dc: HDC = CreateCompatibleDC(screen_dc);
-        let bitmap: HBITMAP = CreateCompatibleBitmap(screen_dc, width, height);
+        let bitmap: HBITMAP = CreateCompatibleBitmap(screen_dc, width as i32, height as i32);
         if mem_dc.is_null() || bitmap.is_null() {
             if !mem_dc.is_null() { DeleteDC(mem_dc); }
             if !bitmap.is_null() { DeleteObject(bitmap as _); }
@@ -51,14 +53,16 @@ pub fn capture_screen() -> Result<CapturedImage> {
             return Err(anyhow!("创建兼容 DC/位图失败"));
         }
         let old = SelectObject(mem_dc, bitmap as _);
-        let blt = BitBlt(mem_dc, 0, 0, width, height, screen_dc, 0, 0, SRCCOPY | CAPTUREBLT);
+        let blt = BitBlt(mem_dc, 0, 0, width as i32, height as i32, screen_dc, x, y, SRCCOPY | CAPTUREBLT);
 
-        let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+        let w = width as usize;
+        let h = height as usize;
+        let mut bgra = vec![0u8; w * h * 4];
         let mut bi: BITMAPINFO = std::mem::zeroed();
         bi.bmiHeader = BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as DWORD,
-            biWidth: width,
-            biHeight: height,
+            biWidth: width as i32,
+            biHeight: height as i32,
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB,
@@ -72,7 +76,7 @@ pub fn capture_screen() -> Result<CapturedImage> {
             mem_dc,
             bitmap,
             0,
-            height as u32,
+            height,
             bgra.as_mut_ptr() as *mut _,
             &mut bi,
             DIB_RGB_COLORS,
@@ -86,7 +90,7 @@ pub fn capture_screen() -> Result<CapturedImage> {
         if blt == 0 || got == 0 {
             return Err(anyhow!("截图 BitBlt/GetDIBits 失败"));
         }
-        Ok(CapturedImage { width: w, height: h, bgra })
+        Ok(CapturedImage { width, height: h as u32, bgra })
     }
 }
 

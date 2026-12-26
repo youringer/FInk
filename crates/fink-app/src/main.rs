@@ -7,12 +7,12 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use gpui::{App, AppContext, AsyncApp, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, px};
+use gpui::{App, AppContext, AsyncApp, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, px};
 use gpui_platform::application;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use fink_platform as platform;
-use fink_ui::CanvasView;
+use fink_ui::{self as fink_ui, CanvasView};
 
 fn main() -> Result<()> {
     platform::install_panic_hook();
@@ -44,13 +44,10 @@ fn run_gui() -> Result<()> {
                 focus: false,
                 show: true,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                // 用 GPUI 原生方式隐藏系统标题栏；不要用 Win32 set_borderless 改样式，
-                // 否则 GPUI 的 border_offset 不更新，命中坐标整体偏移。
-                titlebar: Some(TitlebarOptions {
-                    title: None,
-                    appears_transparent: true,
-                    traffic_light_position: None,
-                }),
+                // 不要任何标题栏/顶部条：ICC-CE 也是纯全屏画布，不占顶部空间。
+                // titlebar 设为 None 彻底移除，避免 GPUI 保留标题栏空间导致
+                // 命中坐标向下偏移（“要点按钮下方才能点到”）。
+                titlebar: None,
                 is_resizable: false,
                 ..Default::default()
             },
@@ -84,6 +81,20 @@ fn run_gui() -> Result<()> {
                 if let Some(hwnd) = hwnd_opt {
                     view.set_hwnd(hwnd);
                 }
+                fink_ui::windows::notification::init_notification_service(&mut view);
+                fink_ui::windows::timer::init_timer_service(&mut view);
+                fink_ui::windows::tray_icon::init(&mut view);
+                fink_ui::windows::screenshot::init(&mut view);
+                fink_ui::windows::eraser::init(&mut view);
+                fink_ui::windows::colors::ColorService::init(&mut view);
+                fink_ui::windows::ppt::init(&mut view);
+                fink_ui::windows::floating_bar_motion::init(&mut view);
+                fink_ui::windows::settings::init(&mut view);
+                fink_ui::windows::ink_freeze::InkFreezeService::init(&mut view);
+                fink_ui::windows::toolbar_port::ToolbarService::init(&mut view);
+                fink_ui::windows::floating_bar_placement::FloatingBarPlacementService::init(&mut view);
+                fink_ui::windows::undo_long_press_clear::UndoLongPressClearService::init(&mut view);
+                fink_ui::windows::window_hit_test::WindowHitTestService::init(&mut view);
                 let view = cx.new(|_cx| view);
                 let vp = view.clone();
                 cx.spawn(async move |cx: &mut AsyncApp| {

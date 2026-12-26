@@ -13,3 +13,6 @@ fink-scene.workspace = true
 fink-updater = { path = "../fink-updater" }
 anyhow.workspace = true
 tracing.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+winapi = { version = "0.3", features = ["winuser"] }

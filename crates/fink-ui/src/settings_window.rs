@@ -485,6 +485,7 @@ fn render_home(view: &CanvasView, _cx: &mut Context<CanvasView>, dark: bool) -> 
             fink_platform::WindowMode::Overlay => "覆盖层",
             fink_platform::WindowMode::Board => "白板",
             fink_platform::WindowMode::FloatingBar => "悬浮栏",
+            fink_platform::WindowMode::PPT => "PPT联动",
         }, dark))
         .child(settings_row("PPT联动", if view.ppt_active { "已连接" } else { "未连接" }, dark))
         .into_any_element()
@@ -991,9 +992,32 @@ fn render_window(view: &CanvasView, cx: &mut Context<CanvasView>, dark: bool) ->
             &["始终置顶", "活动置顶"],
             |v, cx, idx| v.set_win_topmost_mode(cx, idx),
         ))
+        .child(settings_section("多显示器", dark))
+        .child(settings_combo_box(
+            "显示器选择",
+            MONITOR_LABELS[view.win_monitor.min(7)],
+            "set-win-monitor",
+            view,
+            cx,
+            MONITOR_LABELS,
+            |v, cx, idx| v.set_win_monitor(cx, idx),
+        ))
+        .child(settings_button("移动到选中显示器", "移动窗口", dark, cx, |v, cx| v.move_to_selected_monitor(cx)))
         .child(settings_button("重启按钮", "重启", dark, cx, |v, cx| v.win_restart(cx)))
         .into_any_element()
 }
+
+/// 显示器选择下拉框的静态选项列表（最多 8 块屏，对应 ICC-CE 多显示器支持）
+static MONITOR_LABELS: &[&str] = &[
+    "显示器1（主显示器）",
+    "显示器2",
+    "显示器3",
+    "显示器4",
+    "显示器5",
+    "显示器6",
+    "显示器7",
+    "显示器8",
+];
 
 /// 个性化 —— 对照 ICC-CE AppearancePage.xaml
 fn render_appearance(view: &CanvasView, cx: &mut Context<CanvasView>, dark: bool) -> gpui::AnyElement {
@@ -1436,6 +1460,8 @@ fn render_cloud_storage(view: &CanvasView, cx: &mut Context<CanvasView>, dark: b
         .child(settings_row("密码", if view.webdav_password.is_empty() { "●●●●●●" } else { "已设置" }, dark))
         .child(settings_row("根目录", &view.webdav_root, dark))
         .child(settings_button("操作", "连接/断开", dark, cx, |v, cx| v.cloud_webdav_connect(cx)))
+        .child(settings_button("上传文档", "上传到云端", dark, cx, |v, cx| v.cloud_webdav_upload_document(cx)))
+        .child(settings_button("下载文档", "从云端下载", dark, cx, |v, cx| v.cloud_webdav_download_document(cx)))
         .child(if view.webdav_connected {
             div().text_size(px(12.)).text_color(Theme::ink(dark)).child("状态：已连接").into_any_element()
         } else {

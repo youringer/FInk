@@ -38,6 +38,8 @@ pub use window_ctl::{
     set_mode_addr, set_opacity, setup_toolbar_window, set_topmost, set_topmost_addr,
     unregister_hotkey,
     WindowMode, MOD_ALT_KEY, MOD_CTRL, MOD_SHIFT_KEY,
+    all_monitors, primary_monitor, enum_monitors, MonitorInfo,
+    monitor_at, move_window_to_monitor,
 };
 pub use screenshot::{capture_screen, capture_region, save_bmp, screenshot_path, CapturedImage};
 pub use hotkey::{Hotkey, HotkeyAction, HotkeyConfig, parse_hotkey};

@@ -5,7 +5,7 @@ use crate::canvas_view::CanvasView;
 use crate::theme::Theme;
 
 fn toggle_row(
-    label: &str,
+    label: &'static str,
     value: bool,
     id: &'static str,
     view: &CanvasView,
@@ -22,7 +22,7 @@ fn toggle_row(
         .px(px(4.))
         .border_b_1()
         .border_color(Theme::toolbar_border(dark))
-        .child(div().text_size(px(13.)).text_color(Theme::ink(dark)).child(label.to_string()))
+        .child(div().text_size(px(13.)).text_color(Theme::ink(dark)).child(label))
         .child(
             div()
                 .px(px(10.))
@@ -36,7 +36,7 @@ fn toggle_row(
         )
 }
 
-fn info_row(label: &str, value: String, dark: bool) -> impl Element {
+fn info_row(label: &'static str, value: String, dark: bool) -> impl Element {
     div()
         .flex()
         .items_center()
@@ -45,7 +45,7 @@ fn info_row(label: &str, value: String, dark: bool) -> impl Element {
         .px(px(4.))
         .border_b_1()
         .border_color(Theme::toolbar_border(dark))
-        .child(div().text_size(px(13.)).text_color(Theme::ink(dark)).child(label.to_string()))
+        .child(div().text_size(px(13.)).text_color(Theme::ink(dark)).child(label))
         .child(div().text_size(px(12.)).text_color(Theme::muted(dark)).child(value))
 }
 

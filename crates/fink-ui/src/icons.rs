@@ -65,6 +65,8 @@ pub const ICONS: &[(&str, &str)] = &[
     ("chevron_up", "M19 12l-6-6-6 6"),
     // 向下箭头（用于倒计时/点名等数值减少）
     ("chevron_down", "M5 12l6 6 6-6"),
+    // 向右箭头（BoardToolbar 下一页）
+    ("chevron_right", "M5 12l14 0-7 7 z"),
 
     // 音量：静音（扬声器 + X，对应 ICC-CE PPTQuickPanel 静音图标）
     ("volume_off", "M11 5L6 9v6l5-4z M10 2a9 9 0 1 1-9 9 9 9 0 0 1 9-9z M22 22l-5 -5 M17 22l5 -5"),

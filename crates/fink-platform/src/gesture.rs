@@ -97,6 +97,27 @@ impl GestureRecognizer {
         self.fingers.len()
     }
 
+    /// 手掌擦质心（ICC-CE：手指并拢贴屏 = 大橡皮，按区域擦除）。
+    /// 当同时按下的触摸点数达到 `palm_max_touches` 阈值时，返回所有触摸点的
+    /// 质心屏幕坐标；上层据此沿掌压轨迹做大半径范围擦除。未达阈值返回 None。
+    pub fn palm_center(&self) -> Option<(f32, f32)> {
+        if self.cfg.palm_max_touches == 0 {
+            return None;
+        }
+        let touches: Vec<&Finger> = self
+            .fingers
+            .values()
+            .filter(|f| f.device == PointerDevice::Touch)
+            .collect();
+        if touches.len() < self.cfg.palm_max_touches as usize {
+            return None;
+        }
+        let n = touches.len() as f32;
+        let cx = touches.iter().map(|f| f.x).sum::<f32>() / n;
+        let cy = touches.iter().map(|f| f.y).sum::<f32>() / n;
+        Some((cx, cy))
+    }
+
     /// 是否应屏蔽该事件（仅笔书写 / 掌压）
     fn suppressed(&self, ev: &PointerEvent) -> bool {
         if self.cfg.pen_only && ev.device != PointerDevice::Pen {
@@ -302,6 +323,21 @@ mod tests {
         g.feed(&ev(2, PointerPhase::Down, 200.0, 100.0, 2.0));
         g.feed(&ev(3, PointerPhase::Down, 150.0, 200.0, 4.0));
         assert_eq!(g.feed(&ev(1, PointerPhase::Up, 101.0, 100.0, 50.0)), Gesture::Redo);
+    }
+
+    #[test]
+    fn palm_center_requires_enough_touches() {
+        // 默认 palm_max_touches=5：不足 5 指不产生掌压质心
+        let cfg = GestureConfig { palm_max_touches: 3, ..GestureConfig::default() };
+        let mut g = GestureRecognizer::new(cfg);
+        assert!(g.palm_center().is_none());
+        g.feed(&ev(1, PointerPhase::Down, 10.0, 10.0, 0.0));
+        g.feed(&ev(2, PointerPhase::Down, 20.0, 20.0, 0.0));
+        assert!(g.palm_center().is_none());
+        g.feed(&ev(3, PointerPhase::Down, 30.0, 30.0, 0.0));
+        let center = g.palm_center().unwrap();
+        assert!((center.0 - 20.0).abs() < 1e-3);
+        assert!((center.1 - 20.0).abs() < 1e-3);
     }
 
     #[test]

@@ -2,50 +2,198 @@
 //! - CountdownTimer：倒计时，基于外部注入的"当前毫秒时间"，不绑定系统时钟
 //! - NamePicker：抽奖/随机点名，支持不放回抽取与种子（可复现）
 
-/// 倒计时器。时间由 tick(now_ms) 注入，便于单测与任意时钟源驱动。
+/// 倒计时器。时间由 tick(now_ms) 注入，不绑定系统时钟。
+/// 对照 ICC-CE CountdownTimerWindow：支持时/分/秒、暂停、overtime（超时正计时）、进度百分比。
 #[derive(Clone, Debug)]
 pub struct CountdownTimer {
     /// 总时长（毫秒）
     pub total_ms: u32,
     /// 结束时刻（毫秒），None 表示未启动
     end_at_ms: Option<f64>,
+    /// 暂停时刻（毫秒），None 表示未暂停
+    pause_at_ms: Option<f64>,
+    /// 暂停时已消耗的毫秒（用于恢复时重新计算结束时刻）
+    consumed_before_pause_ms: u32,
+    /// 是否已进入 overtime 模式（时间到后进入正计时）
+    pub is_overtime: bool,
+    /// 倒计时完成后是否允许进入 overtime
+    pub allow_overtime: bool,
+    /// 内部暂停标记
+    pub is_paused: bool,
+}
+
+impl Default for CountdownTimer {
+    fn default() -> Self {
+        Self::new(60)
+    }
 }
 
 impl CountdownTimer {
     pub fn new(seconds: u32) -> Self {
-        Self { total_ms: seconds * 1000, end_at_ms: None }
+        Self {
+            total_ms: seconds * 1000,
+            end_at_ms: None,
+            pause_at_ms: None,
+            consumed_before_pause_ms: 0,
+            is_overtime: false,
+            allow_overtime: true,
+            is_paused: false,
+        }
+    }
+
+    /// 小时（0-99）
+    pub fn hour(&self) -> u32 {
+        self.total_ms / 1000 / 3600
+    }
+    /// 分钟（0-59）
+    pub fn minute(&self) -> u32 {
+        (self.total_ms / 1000 / 60) % 60
+    }
+    /// 秒（0-59）
+    pub fn second(&self) -> u32 {
+        (self.total_ms / 1000) % 60
+    }
+
+    /// 设置总时长（时/分/秒）
+    pub fn set_hms(&mut self, hour: u32, minute: u32, second: u32) {
+        self.total_ms = ((hour * 3600 + minute * 60 + second) * 1000).max(0);
+        // 重置状态
+        self.end_at_ms = None;
+        self.pause_at_ms = None;
+        self.consumed_before_pause_ms = 0;
+        self.is_overtime = false;
+        self.is_paused = false;
+    }
+
+    /// 调整小时（循环 0..99）
+    pub fn adjust_hour(&mut self, delta: i32) {
+        let mut h = self.hour() as i32 + delta;
+        if h < 0 { h = 99; } else if h >= 100 { h = 0; }
+        self.set_hms(h as u32, self.minute(), self.second());
+    }
+
+    /// 调整分钟（循环 0..59）
+    pub fn adjust_minute(&mut self, delta: i32) {
+        let mut m = self.minute() as i32 + delta;
+        if m < 0 { m = 59; } else if m >= 60 { m = 0; }
+        self.set_hms(self.hour(), m as u32, self.second());
+    }
+
+    /// 调整秒（循环 0..59，步长 1）
+    pub fn adjust_second(&mut self, delta: i32) {
+        let mut s = self.second() as i32 + delta;
+        if s < 0 { s = 59; } else if s >= 60 { s = 0; }
+        self.set_hms(self.hour(), self.minute(), s as u32);
+    }
+
+    /// 调整秒（步长 5）
+    pub fn adjust_second5(&mut self, delta: i32) {
+        let mut s = self.second() as i32 + delta * 5;
+        while s < 0 { s += 60; }
+        while s >= 60 { s -= 60; }
+        self.set_hms(self.hour(), self.minute(), s as u32);
     }
 
     /// 启动/重启倒计时
     pub fn start(&mut self, now_ms: f64) {
-        self.end_at_ms = Some(now_ms + self.total_ms as f64);
+        if self.is_overtime {
+            // 从 overtime 重新开始
+            self.is_overtime = false;
+        }
+        if self.pause_at_ms.is_some() {
+            // 恢复暂停：end_at = now + remaining
+            let remaining = self.remaining_ms(now_ms);
+            self.end_at_ms = Some(now_ms + remaining as f64);
+            self.pause_at_ms = None;
+        } else {
+            self.end_at_ms = Some(now_ms + self.total_ms as f64);
+            self.consumed_before_pause_ms = 0;
+        }
+        self.is_paused = false;
     }
 
+    /// 停止并重置到初始状态
     pub fn stop(&mut self) {
         self.end_at_ms = None;
+        self.pause_at_ms = None;
+        self.consumed_before_pause_ms = 0;
+        self.is_overtime = false;
+        self.is_paused = false;
     }
 
-    pub fn is_running(&self) -> bool {
-        self.end_at_ms.is_some()
-    }
-
-    /// 剩余毫秒（未启动返回总时长，已到点返回 0）
-    pub fn remaining_ms(&self, now_ms: f64) -> u32 {
-        match self.end_at_ms {
-            None => self.total_ms,
-            Some(end) => ((end - now_ms).max(0.0)).round() as u32,
+    /// 暂停
+    pub fn pause(&mut self, now_ms: f64) {
+        if let Some(end) = self.end_at_ms {
+            if !self.is_paused() {
+                let remaining = ((end - now_ms).max(0.0)).round() as u32;
+                self.consumed_before_pause_ms = remaining;
+                self.pause_at_ms = Some(now_ms);
+                self.is_paused = true;
+            }
         }
     }
 
-    /// 是否已到点
-    pub fn is_finished(&self, now_ms: f64) -> bool {
-        self.end_at_ms.map(|end| now_ms >= end).unwrap_or(false)
+    /// 是否暂停中
+    pub fn is_paused(&self) -> bool {
+        self.is_paused
     }
 
-    ///  formatted "mm:ss"
+    pub fn is_running(&self) -> bool {
+        self.end_at_ms.is_some() && !self.is_paused()
+    }
+
+    /// 剩余毫秒（未启动返回总时长，已到点返回 0；overtime 中返回 0）
+    pub fn remaining_ms(&self, now_ms: f64) -> u32 {
+        if self.is_overtime {
+            return 0;
+        }
+        match (self.end_at_ms, self.pause_at_ms) {
+            (None, _) => self.total_ms,
+            (Some(_), Some(_pause_at)) => {
+                // 暂停中：剩余 = consumed_before_pause
+                self.consumed_before_pause_ms
+            }
+            (Some(end), None) => {
+                if now_ms >= end { 0 } else { ((end - now_ms).max(0.0)).round() as u32 }
+            }
+        }
+    }
+
+    /// 是否已到点（进入 overtime）
+    pub fn is_finished(&self, now_ms: f64) -> bool {
+        if self.is_overtime { return false; }
+        match self.end_at_ms {
+            None => false,
+            Some(end) => now_ms >= end,
+        }
+    }
+
+    /// 进入 overtime 正计时（由外部在 is_finished 为 true 时调用）
+    pub fn enter_overtime(&mut self) {
+        if self.allow_overtime {
+            self.is_overtime = true;
+            self.end_at_ms = None;
+            self.pause_at_ms = None;
+            self.is_paused = false;
+        }
+    }
+
+    /// formatted "hh:mm:ss"
     pub fn display(&self, now_ms: f64) -> String {
         let total_sec = (self.remaining_ms(now_ms) + 999) / 1000;
-        format!("{:02}:{:02}", total_sec / 60, total_sec % 60)
+        if total_sec >= 3600 {
+            format!("{:02}:{:02}:{:02}", total_sec / 3600, (total_sec / 60) % 60, total_sec % 60)
+        } else {
+            format!("{:02}:{:02}", (total_sec / 60) % 60, total_sec % 60)
+        }
+    }
+
+    /// 进度百分比 0..=1（未启动为 0，进行中为已消耗/总，已完成为 1）
+    pub fn progress(&self, now_ms: f64) -> f64 {
+        if self.total_ms == 0 { return 1.0; }
+        let remaining = self.remaining_ms(now_ms) as f64;
+        let consumed = (self.total_ms as f64 - remaining).max(0.0);
+        (consumed / self.total_ms as f64).clamp(0.0, 1.0)
     }
 }
 

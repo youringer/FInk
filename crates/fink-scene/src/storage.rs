@@ -56,6 +56,22 @@ impl InkDocument {
         Ok(doc)
     }
 
+    /// 将文档序列化为字节（用于 WebDAV 上传）
+    pub fn save_to_bytes(&self) -> Result<Vec<u8>> {
+        let json = serde_json::to_string_pretty(self)?;
+        Ok(json.into_bytes())
+    }
+
+    /// 从字节反序列化文档（用于 WebDAV 下载）
+    pub fn load_from_bytes(bytes: &[u8]) -> Result<Self> {
+        let json = std::str::from_utf8(bytes)?;
+        let doc: Self = serde_json::from_str(json)?;
+        if doc.format != Self::FORMAT {
+            anyhow::bail!("不是 FInk 墨迹文件");
+        }
+        Ok(doc)
+    }
+
     /// 生成回放帧：按笔迹顺序逐步累积，供"墨迹回放"功能使用
     pub fn playback_frames(&self, page_index: usize) -> Vec<Vec<Stroke>> {
         let page = self.pages.get(page_index);

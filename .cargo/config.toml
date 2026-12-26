@@ -1,7 +1,3 @@
-# 所有编译产物锁定在 E 盘，保护仅剩 2GB 的 C 盘
-[build]
-target-dir = "E:/FInk/target"
-
 # crates.io 走 rsproxy 镜像加速（国内直连 crates.io 索引很慢）
 [source.crates-io]
 replace-with = "rsproxy-sparse"

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     canvas, div, prelude::*, App, Bounds, Context, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PathBuilder, Point, Render, Rgba, ScrollDelta,
-    ScrollEvent, Window,
+    ScrollEvent, Window, rgba,
 };
 
 /// 从 ScrollDelta 提取 (x, y) 的 f32 值
@@ -38,8 +38,11 @@ use fink_ink::{
     stroke_model::ModelerConfig, EraseResult, SmoothConfig, Stroke, StrokeModeler,
     StrokePoint, StrokeStyle,
 };
+use fink_ink::recognition::{recognize, ShapeKind};
+use fink_ink::beautify::beautify as ink_beautify;
 use fink_render::{stroke_to_paths, style_opacity};
 use fink_platform::{Gesture, GestureConfig, GestureRecognizer, PointerReceiver};
+use winapi::shared::windef::HWND;
 use crate::windows::ppt::SafePptController;
 use fink_scene::{
     encode_gif, fade_alpha, AppSettings, CanvasDoc, CountdownTimer, IndexedFrame,
@@ -93,7 +96,7 @@ impl Tool {
         }
     }
 
-    /// 是否为两点锚定的几何工具（不含选择/光标，它们不产生笔迹）
+/// 是否为两点锚定的几何工具（不含选择/光标，它们不产生笔迹）
     pub fn is_shape(&self) -> bool {
         matches!(
             self,
@@ -261,6 +264,10 @@ pub struct CanvasView {
     pub panel_anim: crate::animation::Timeline,
     /// 设置面板显隐动效
     pub settings_anim: crate::animation::Timeline,
+    /// 按钮按压弹簧：按钮 id -> Spring，用于按压瞬间的 0.94~0.97 缩放回弹反馈
+    pub press_springs: std::collections::HashMap<String, crate::animation::Spring>,
+    /// 各按钮按下时刻（毫秒），用于按压高亮自动释放
+    pub press_times: std::collections::HashMap<String, f64>,
     /// 最近一次按钮按压：(按钮 id, 按下时刻毫秒)，用于按压瞬间的高亮反馈
     pub pressed: Option<(String, f64)>,
     /// 收起动画期间保留的面板内容（关闭后动画播完才清空）
@@ -275,6 +282,8 @@ pub struct CanvasView {
     pub win_topmost: bool,
     /// 窗口置顶模式：0=始终置顶，1=活动置顶
     pub topmost_mode: usize,
+    /// 选中的显示器索引（0=主显示器，1+=其他显示器），用于多显示器下窗口放置
+    pub win_monitor: usize,
     /// 拦截功能开关
     pub blocker_enabled: bool,
     /// 上次前台窗口标题（避免重复处理）
@@ -340,6 +349,14 @@ pub struct CanvasView {
     pub dev_show_fps: bool,
     /// 显示控制台（开发者模式下可用）
     pub dev_show_console: bool,
+    /// FPS 计数：本秒已渲染帧数
+    fps_frame_count: u32,
+    /// FPS 计数：上次更新 FPS 时的毫秒时刻
+    fps_last_update: f64,
+    /// FPS 计数：当前计算出的 FPS 值
+    fps_current: u32,
+    /// 控制台日志缓冲区（仅开发者模式下显示），保留最近 200 条
+    console_logs: Vec<String>,
     /// 白板背景模式：0=白板，1=黑板，2=深色，3=自定义RGB（ICC-CE 白板背景切换）
     pub board_bg_mode: usize,
     /// 白板背景自定义 RGB R
@@ -392,10 +409,11 @@ impl CanvasView {
             status: "就绪".to_string(),
             hwnd: 0,
             frozen: false,
-            // 启动时 main.rs 已切到 Overlay 并解除穿透，内部状态须与之保持一致，
-            // 否则渲染走 FloatingBar 分支、工具栏点位与命中测试错位。
-            window_mode: fink_platform::WindowMode::Overlay,
-            annotating: true,
+            // 启动默认进入悬浮栏形态（参考 Inkeys/ICC-CE）：悬浮在屏幕底部，不挡下层应用，
+            // 用户点笔/工具时自动进入批注层（Overlay）。不要在这里解除穿透，否则会
+            // 挡住下层窗口，违背“悬浮栏默认不干扰”的设计。
+            window_mode: fink_platform::WindowMode::FloatingBar,
+            annotating: false,
             show_settings: false,
             settings_selected: SettingsPageTag::Home,
             settings: AppSettings::default(),
@@ -414,6 +432,8 @@ impl CanvasView {
             settings_anim: crate::animation::Timeline::new(
                 crate::animation::PANEL_DURATION_MS,
             ),
+            press_springs: std::collections::HashMap::new(),
+            press_times: std::collections::HashMap::new(),
             pressed: None,
             last_panel: None,
             snap_enabled: true,
@@ -421,9 +441,14 @@ impl CanvasView {
             topmost_vote: fink_platform::TopmostVote::default(),
             win_topmost: true,
             topmost_mode: 0,
+            win_monitor: 0,
             dev_mode: false,
             dev_show_fps: false,
             dev_show_console: false,
+            fps_frame_count: 0,
+            fps_last_update: 0.0,
+            fps_current: 0,
+            console_logs: Vec::new(),
             blocker_enabled: false,
             board_bg_mode: 0,
             board_bg_r: 255,
@@ -527,14 +552,18 @@ impl CanvasView {
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.doc.current_page_mut().strokes.pop() {
+            let id = s.id;
             self.redo_stack.push(s);
+            self.log_console(format!("撤销：笔迹 id={}", id));
             cx.notify();
         }
     }
 
     pub fn redo(&mut self, cx: &mut Context<Self>) {
         if let Some(s) = self.redo_stack.pop() {
+            let id = s.id;
             self.doc.current_page_mut().strokes.push(s);
+            self.log_console(format!("重做：笔迹 id={}", id));
             cx.notify();
         }
     }
@@ -569,11 +598,13 @@ impl CanvasView {
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
+        let cnt = self.doc.current_strokes().len();
         self.doc.current_page_mut().strokes.clear();
         self.redo_stack.clear();
         self.drawing = None;
         self.shape_anchor = None;
         self.last_shape_end = None;
+        self.log_console(format!("清屏：删除了 {} 条笔迹", cnt));
         cx.notify();
     }
 
@@ -591,6 +622,7 @@ impl CanvasView {
         self.playback = None;
         self.redo_stack.clear();
         self.doc.add_page();
+        self.log_console(format!("新建第 {} 页", self.doc.current + 1));
         self.status = format!("新建第 {} 页", self.doc.current + 1);
         cx.notify();
     }
@@ -688,7 +720,10 @@ impl CanvasView {
     pub fn save_document(&mut self, cx: &mut Context<Self>) {
         self.playback = None;
         match self.doc.doc.save(&Self::save_path()) {
-            Ok(_) => self.status = format!("已保存：{}", Self::save_path().display()),
+            Ok(_) => {
+                self.log_console(format!("保存文档：{}", Self::save_path().display()));
+                self.status = format!("已保存：{}", Self::save_path().display());
+            }
             Err(e) => self.status = format!("保存失败：{}", e),
         }
         cx.notify();
@@ -700,6 +735,7 @@ impl CanvasView {
                 self.doc = CanvasDoc::from_document(doc);
                 self.playback = None;
                 self.redo_stack.clear();
+                self.log_console(format!("打开文档：{} 页", self.doc.page_count()));
                 self.status = format!("已打开：{} 页", self.doc.page_count());
             }
             Err(e) => self.status = format!("打开失败：{}", e),
@@ -779,6 +815,7 @@ impl CanvasView {
         }
         // 动效推进（运行中每帧通知 GPUI 重绘）：工具栏 / 弹出面板 / 设置面板
         // 三条时间轴共用同一套可打断回弹逻辑，保证打断时不跳变。
+        // 按钮按压弹簧（0.94~0.97 缩放回弹）也在此推进。
         {
             let now = Self::now_ms();
             let mut any_running = false;
@@ -796,6 +833,11 @@ impl CanvasView {
             }
             if self.settings_anim.is_running() {
                 let _ = self.settings_anim.advance(now);
+                any_running = true;
+            }
+            // 按钮按压弹簧推进（0.94~0.97 缩放回弹）
+            let press_active = self.advance_press_springs();
+            if !press_active.is_empty() {
                 any_running = true;
             }
             // 按压反馈窗口内的持续重绘（让高亮自然淡出）
@@ -847,12 +889,18 @@ impl CanvasView {
         if now_ms - self.last_ppt_poll_ms >= 1000.0 {
             self.last_ppt_poll_ms = now_ms;
             if let Ok(()) = self.ppt_link.poll() {
+                let was_active = self.ppt_active;
                 self.ppt_active = matches!(self.ppt_link.state(), fink_scene::ppt::LinkState::Linked(_));
                 match self.ppt_link.state() {
                     fink_scene::ppt::LinkState::Linked(info) => {
                         self.ppt_current_slide = info.index;
                         self.ppt_total_slides = info.total;
-                    }                    _ => {
+                        // PPT 放映检测到时，自动进入 PPT 联动层（若不在悬浮栏且未在 PPT 模式）
+                        if !was_active && self.window_mode != fink_platform::WindowMode::PPT {
+                            self.switch_mode(fink_platform::WindowMode::PPT, cx);
+                        }
+                    }
+                    _ => {
                         self.ppt_current_slide = 0;
                         self.ppt_total_slides = 0;
                     }
@@ -1011,6 +1059,53 @@ impl CanvasView {
     /// 记录一次按钮按压（供 render 做瞬间高亮反馈）
     pub fn mark_press(&mut self, id: &str) {
         self.pressed = Some((id.to_string(), Self::now_ms()));
+        // 触发 Spring：位移推向 1（最大压缩），配合缩放 0.94~0.97
+        self.press_springs.entry(id.to_string()).or_insert_with(|| {
+            let mut s = crate::animation::Spring::new(0.22, 0.72);
+            s.advance(Self::now_ms()); // 初始化时间戳
+            s
+        });
+        if let Some(s) = self.press_springs.get_mut(id) {
+            s.press(1.0);
+        }
+        self.press_times.insert(id.to_string(), Self::now_ms());
+    }
+
+    /// 推进所有按钮按压弹簧，返回“仍有按压状态的按钮 id 集合”。
+    /// 调用自 poll_pointer，随动画帧一起推进，实现按压-回弹连续动效。
+    pub fn advance_press_springs(&mut self) -> std::collections::HashSet<String> {
+        let now = Self::now_ms();
+        let mut active = std::collections::HashSet::new();
+        let mut finished: Vec<String> = Vec::new();
+        for (id, s) in self.press_springs.iter_mut() {
+            let v = s.advance(now);
+            // Spring 按下后目标=1，v 在 0..=1 之间；v > 0.02 视为仍在按压回弹
+            if v > 0.02 {
+                active.insert(id.clone());
+            } else {
+                // 按下后松开：按压时刻已过 PRESS_DURATION_MS，视为完成
+                let t = *self.press_times.get(id).unwrap_or(&0.0);
+                if now - t > crate::animation::PRESS_DURATION_MS {
+                    finished.push(id.clone());
+                } else {
+                    active.insert(id.clone());
+                }
+            }
+        }
+        for id in finished {
+            self.press_springs.remove(&id);
+            self.press_times.remove(&id);
+            if self.pressed.as_ref().map(|(i, _)| i) == Some(&id) {
+                self.pressed = None;
+            }
+        }
+        active
+    }
+
+    /// 查询某按钮当前 Spring 位移（0..=1），供 render 做按压缩放：scale = 1 - 0.06 * position
+    /// （位移 1 时缩放到 0.94，位移 0 时回到 1.0）
+    pub fn press_position(&self, id: &str) -> f32 {
+        self.press_springs.get(id).map(|s| s.x() as f32).unwrap_or(0.0)
     }
 
     /// 查询某按钮当前是否处于按压反馈窗口内，返回 0..=1 的强度
@@ -1063,14 +1158,15 @@ impl CanvasView {
         cx.notify();
     }
 
-    /// 切换窗口形态：悬浮覆盖层 ↔ 白板窗口
-    /// 热键用的三态循环：悬浮栏 → 批注层 → 白板 → 悬浮栏
+    /// 切换窗口形态：悬浮覆盖层 ↔ 白板窗口 ↔ PPT 联动层
+    /// 热键用的四态循环：悬浮栏 → 批注层 → 白板 → PPT 联动 → 悬浮栏
     pub fn toggle_window_mode(&mut self, cx: &mut Context<Self>) {
         use fink_platform::WindowMode::*;
         let next = match self.window_mode {
             FloatingBar => Overlay,
             Overlay => Board,
-            Board => FloatingBar,
+            Board => PPT,
+            PPT => FloatingBar,
         };
         self.switch_mode(next, cx);
     }
@@ -1095,17 +1191,31 @@ impl CanvasView {
                 fink_platform::set_annotation_active_addr(self.hwnd, true);  // 可写
             }
             Board => {
-                fink_platform::set_topmost_addr(self.hwnd, false);
+                // 白板模式：若超级置顶开启，保持置顶以免被任务栏遮挡；
+                // 否则取消置顶，允许被其他窗口覆盖。
+                if self.win_topmost {
+                    fink_platform::set_topmost_addr(self.hwnd, true);
+                } else {
+                    fink_platform::set_topmost_addr(self.hwnd, false);
+                }
                 // 白板窗口也应接收点击（可操作画布/工具栏），不能穿透。
                 fink_platform::set_annotation_active_addr(self.hwnd, true); // 可点（非穿透）
             }
+            PPT => {
+                // PPT 联动层：全屏透明置顶，默认穿透（不挡 PPT 放映）。
+                // 批注激活时（由 set_annotation_active_addr(true) 取消穿透）再接收笔/触摸。
+                fink_platform::set_topmost_addr(self.hwnd, true);
+                fink_platform::set_annotation_active_addr(self.hwnd, false); // 默认穿透，不挡 PPT
+            }
         }
-        self.annotating = mode == Overlay;
+        self.annotating = matches!(mode, Overlay | PPT);
         self.status = match mode {
             FloatingBar => "悬浮主栏 · 点笔开始批注".to_string(),
             Overlay => "批注中 · 工具栏可点".to_string(),
             Board => "白板 · 内嵌视频展台".to_string(),
+            PPT => "PPT 联动 · 页码随幻灯页切换".to_string(),
         };
+        self.log_console(format!("切换模式：{:?}", mode));
         cx.notify();
     }
 
@@ -1545,6 +1655,7 @@ impl CanvasView {
             self.status = format!("PPT 下一页失败：{}", e);
         } else if let fink_scene::ppt::LinkState::Linked(info) = self.ppt_link.state() {
             self.status = format!("PPT 第 {} / {} 页", info.index + 1, info.total);
+            self.log_console(format!("PPT 下一页：第 {} / {} 页", info.index + 1, info.total));
         }
         cx.notify();
     }
@@ -1555,6 +1666,7 @@ impl CanvasView {
             self.status = format!("PPT 上一页失败：{}", e);
         } else if let fink_scene::ppt::LinkState::Linked(info) = self.ppt_link.state() {
             self.status = format!("PPT 第 {} / {} 页", info.index + 1, info.total);
+            self.log_console(format!("PPT 上一页：第 {} / {} 页", info.index + 1, info.total));
         }
         cx.notify();
     }
@@ -2066,9 +2178,48 @@ impl CanvasView {
             }
             self.last_segments = s.len().saturating_sub(1);
             if s.len() >= 2 {
-                // 手写美化：只做轻度平滑去抖，保留手写笔迹形状，不替换成规整几何
-                // （规整化会丢失手写味道，观感生硬）
+                // 手写美化：识别手绘图形并替换为规整几何（ICC-CE 形状识别）
                 if self.auto_beautify && s.style == StrokeStyle::Pen {
+                    let pts: Vec<(f32, f32)> = s.points.iter().map(|p| (p.x, p.y)).collect();
+                    if pts.len() >= 3 {
+                        let cfg = fink_ink::recognition::RecognitionConfig::default();
+                        let kind = fink_ink::recognition::recognize(&pts, &cfg);
+                        if kind != fink_ink::recognition::ShapeKind::Unknown {
+                            let beauty = ink_beautify(&pts, kind, 48);
+                            if beauty.len() >= 2 {
+                                let base_t = if s.points.is_empty() { 0.0 } else { s.points[0].t };
+                                let step = if beauty.len() > 1 { (s.points.last().map_or(48.0, |p| p.t) - base_t) / beauty.len() as f32 } else { 4.0 };
+                                s.points = beauty.iter().enumerate().map(|(i, &(x, y))| {
+                                    StrokePoint::new(x, y, 1.0, base_t + i as f32 * step, s.id + i as u64)
+                                }).collect();
+                                let label = match kind {
+                                    ShapeKind::Line => "直线",
+                                    ShapeKind::Rectangle => "矩形",
+                                    ShapeKind::Triangle => "三角形",
+                                    ShapeKind::Circle => "正圆",
+                                    ShapeKind::Ellipse => "椭圆",
+                                    ShapeKind::ConcentricCircles => "同心圆",
+                                    ShapeKind::TangentCircles => "相切圆",
+                                    ShapeKind::SphereSection => "球截面",
+                                    ShapeKind::Unknown => "未知图形",
+                                };
+                                self.status = format!("识别：{}", label);
+                            } else {
+                                let smoothed = fink_ink::smooth_stroke(&s, SmoothConfig::high_quality());
+                                if smoothed.len() >= 2 {
+                                    s.points = smoothed.iter().copied().collect();
+                                    self.status = "已平滑笔迹".to_string();
+                                }
+                            }
+                        } else {
+                            let smoothed = fink_ink::smooth_stroke(&s, SmoothConfig::high_quality());
+                            if smoothed.len() >= 2 {
+                                s.points = smoothed.iter().copied().collect();
+                                self.status = "已平滑笔迹".to_string();
+                            }
+                        }
+                    }
+                } else if s.style == StrokeStyle::Pen {
                     let pts: Vec<(f32, f32)> = s.points.iter().map(|p| (p.x, p.y)).collect();
                     if pts.len() >= 3 {
                         let smoothed = fink_ink::smooth_stroke(&s, SmoothConfig::high_quality());
@@ -2081,7 +2232,9 @@ impl CanvasView {
                 if s.style == StrokeStyle::Laser {
                     self.laser_created.insert(s.id, Self::now_ms());
                 }
+                let (sid, slen) = (s.id, s.len());
                 self.doc.current_page_mut().strokes.push(s);
+                self.log_console(format!("落笔：id={} 点数={} 宽度={:.1}", sid, slen, self.width));
             }
         }
     }
@@ -2715,6 +2868,28 @@ impl CanvasView {
         cx.notify();
     }
 
+    /// 将窗口移动到当前选中的显示器（多显示器支持）
+    pub fn move_to_selected_monitor(&mut self, cx: &mut Context<Self>) {
+        if self.hwnd == 0 { return; }
+        let index = self.win_monitor;
+        fink_platform::move_window_to_monitor(self.hwnd as winapi::shared::windef::HWND, index);
+        let monitors = fink_platform::enum_monitors();
+        let name = monitors.get(index).map_or("未知".to_string(), |m| format!("显示器{}（{}）", index + 1, if m.is_primary { "主显示器" } else { "扩展显示器" }));
+        self.log_console(format!("移动窗口到：{}", name));
+        self.status = format!("显示器已切换：{}", name);
+        cx.notify();
+    }
+
+    /// 设置选中的显示器索引（供设置面板 UI 调用）
+    pub fn set_win_monitor(&mut self, cx: &mut Context<Self>, idx: usize) {
+        self.win_monitor = idx;
+        let monitors = fink_platform::enum_monitors();
+        let name = monitors.get(idx).map_or("未知".to_string(), |m| format!("显示器{}（{}）", idx + 1, if m.is_primary { "主显示器" } else { "扩展显示器" }));
+        self.log_console(format!("选中显示器：{}", name));
+        self.status = format!("显示器已选中：{}", name);
+        cx.notify();
+    }
+
     /// 窗口置顶（超级置顶）：始终置顶 / 活动置顶，直接操作 Win32 窗口 Z-order
     pub fn toggle_win_topmost(&mut self, cx: &mut Context<Self>) {
         self.win_topmost = !self.win_topmost;
@@ -2758,6 +2933,17 @@ impl CanvasView {
     }
 
     // ==== 开发者模式页面方法 ====
+
+    /// 向开发者控制台写入一条日志（仅开发者模式下渲染显示）
+    pub fn log_console(&mut self, msg: impl Into<String>) {
+        let ts = Self::now_ms() as i64;
+        let s = format!("[{}.{:03}] {}", ts / 1000, ts % 1000, msg.into());
+        self.console_logs.push(s);
+        // 保留最近 200 条
+        if self.console_logs.len() > 200 {
+            self.console_logs.drain(..self.console_logs.len() - 200);
+        }
+    }
 
     /// 开发者模式总开关（ICC-CE 开发者模式：FPS 显示、控制台、日志级别、性能监控等）
     pub fn toggle_dev_mode(&mut self, cx: &mut Context<Self>) {
@@ -3451,14 +3637,114 @@ impl CanvasView {
                     self.webdav_connected = true;
                     self.webdav_client = Some(client);
                     self.webdav_status = "WebDAV：已连接".to_string();
+                    self.log_console(format!("WebDAV 已连接：{}", self.webdav_url));
                 }
                 Err(e) => {
                     self.webdav_connected = false;
                     self.webdav_client = None;
                     self.webdav_status = format!("WebDAV：连接失败 - {}", e);
+                    self.log_console(format!("WebDAV 连接失败：{}", e));
                 }
             }
             self.status = self.webdav_status.clone();
+        }
+        cx.notify();
+    }
+
+    /// 将当前文档上传到 WebDAV（云存储）
+    pub fn cloud_webdav_upload_document(&mut self, cx: &mut Context<Self>) {
+        if !self.webdav_connected {
+            if let Some(client) = self.webdav_client.as_mut() {
+                client.disconnect();
+            }
+            self.webdav_client = None;
+            self.webdav_connected = false;
+            self.webdav_status = "WebDAV：未连接，无法上传".to_string();
+            self.status = self.webdav_status.clone();
+            cx.notify();
+            return;
+        }
+        let remote_path = format!("{}{}", self.webdav_root.trim_end_matches('/'), "/doc.fink");
+        let mut client = match self.webdav_client.take() {
+            Some(c) => c,
+            None => {
+                self.webdav_status = "WebDAV：客户端异常".to_string();
+                self.status = self.webdav_status.clone();
+                cx.notify();
+                return;
+            }
+        };
+        match self.doc.doc.save_to_bytes() {
+            Ok(bytes) => match client.upload(&remote_path, &bytes) {
+                Ok(()) => {
+                    self.webdav_client = Some(client);
+                    self.webdav_status = format!("WebDAV：已上传 {} 字节", bytes.len());
+                    self.log_console(format!("WebDAV 上传成功：{} ({} bytes)", remote_path, bytes.len()));
+                }
+                Err(e) => {
+                    self.webdav_client = Some(client);
+                    self.webdav_status = format!("WebDAV：上传失败 - {}", e);
+                    self.log_console(format!("WebDAV 上传失败：{} - {}", remote_path, e));
+                }
+            },
+            Err(e) => {
+                self.webdav_client = Some(client);
+                self.webdav_status = format!("WebDAV：序列化失败 - {}", e);
+                self.log_console(format!("WebDAV 上传失败：序列化 - {}", e));
+            }
+        }
+        self.status = self.webdav_status.clone();
+        cx.notify();
+    }
+
+    /// 从 WebDAV 下载文档并覆盖当前画布
+    pub fn cloud_webdav_download_document(&mut self, cx: &mut Context<Self>) {
+        if !self.webdav_connected {
+            if let Some(client) = self.webdav_client.as_mut() {
+                client.disconnect();
+            }
+            self.webdav_client = None;
+            self.webdav_connected = false;
+            self.webdav_status = "WebDAV：未连接，无法下载".to_string();
+            self.status = self.webdav_status.clone();
+            cx.notify();
+            return;
+        }
+        let remote_path = format!("{}{}", self.webdav_root.trim_end_matches('/'), "/doc.fink");
+        let mut client = match self.webdav_client.take() {
+            Some(c) => c,
+            None => {
+                self.webdav_status = "WebDAV：客户端异常".to_string();
+                self.status = self.webdav_status.clone();
+                cx.notify();
+                return;
+            }
+        };
+        match client.download(&remote_path) {
+            Ok(bytes) => {
+                self.webdav_client = Some(client);
+                match InkDocument::load_from_bytes(&bytes) {
+                    Ok(doc) => {
+                        self.doc = CanvasDoc::from_document(doc);
+                        self.playback = None;
+                        self.redo_stack.clear();
+                        self.webdav_status = format!("WebDAV：已下载 {} 字节", bytes.len());
+                        self.status = format!("已从云端加载：{} 页", self.doc.page_count());
+                        self.log_console(format!("WebDAV 下载成功：{} ({} bytes)", remote_path, bytes.len()));
+                    }
+                    Err(e) => {
+                        self.webdav_status = format!("WebDAV：反序列化失败 - {}", e);
+                        self.status = self.webdav_status.clone();
+                        self.log_console(format!("WebDAV 下载失败：反序列化 - {}", e));
+                    }
+                }
+            }
+            Err(e) => {
+                self.webdav_client = Some(client);
+                self.webdav_status = format!("WebDAV：下载失败 - {}", e);
+                self.status = self.webdav_status.clone();
+                self.log_console(format!("WebDAV 下载失败：{} - {}", remote_path, e));
+            }
         }
         cx.notify();
     }
@@ -3579,6 +3865,15 @@ impl Render for CanvasView {
                 if let Some(&created) = self.laser_created.get(&s.id) {
                     s.opacity = 0.5 * fade_alpha(created, now, 1000, 1500);
                 }
+            }
+        }
+        // FPS 计数（仅开发者模式下显示）：每秒统计一次渲染帧数
+        if self.dev_mode && self.dev_show_fps {
+            self.fps_frame_count += 1;
+            if now - self.fps_last_update >= 1000.0 {
+                self.fps_current = self.fps_frame_count;
+                self.fps_frame_count = 0;
+                self.fps_last_update = now;
             }
         }
         let live: Option<Stroke> = self.drawing.clone();
@@ -3724,8 +4019,8 @@ impl Render for CanvasView {
 
         // 单窗口架构：画布铺满 + 底部精简工具栏。写字链路（Win32 指针钩子）直接作用在本窗口。
         let toolbar_el = crate::toolbar::render_toolbar(self, cx, &self.toolbar_state);
-        // 统一渲染：三种模式共用同一套 canvas + toolbar 布局，避免不同分支
-        // 因元素 move/布局差异导致白板模式工具栏不显示、点不动。
+        // 统一渲染：三种模式共用同一套 canvas + toolbar 布局。
+        // 【关键】工具栏必须在画布之后渲染（处于最上层），否则全屏画布会遮挡工具栏导致按钮点不动。
         div()
             .size_full()
             .relative()
@@ -3738,7 +4033,7 @@ impl Render for CanvasView {
                 div().absolute().top(gpui::px(0.)).left(gpui::px(0.))
                     .right(gpui::px(0.)).bottom(gpui::px(0.))
                     .child(canvas_area)
-.child(if self.exhibit_open {
+                    .child(if self.exhibit_open {
                                 div()
                                     .absolute().top(gpui::px(16.)).right(gpui::px(16.))
                                     .w(gpui::px(300.)).h(gpui::px(210.))
@@ -3748,6 +4043,7 @@ impl Render for CanvasView {
                                     .flex().flex_col().items_center().justify_center().gap(gpui::px(6.))
                                     .child(div().text_size(gpui::px(13.)).text_color(Theme::ink(dark))
                                         .child(if self.exhibit_frozen { "视频展台 · 已定格" } else { "视频展台" }))
+                                    .child(gpui::img("E:/FInk/assets/fink-icon-128.png").w(gpui::px(28.)).h(gpui::px(28.)))
                                     .child(div().w(gpui::px(270.)).h(gpui::px(140.))
                                         .bg(gpui::rgba(0x11_000000)).rounded(gpui::px(6.)).overflow_hidden()
                                         .child({
@@ -3790,10 +4086,7 @@ impl Render for CanvasView {
                                 div().into_any_element()
                             })
             )
-            .child(
-                div().absolute().bottom(gpui::px(0.)).left(gpui::px(0.)).right(gpui::px(0.))
-                    .child(toolbar_el),
-            )
+            .child(toolbar_el)  // 工具栏在最上层，保证按钮可点
             .child(settings_panel)
             .child(if self.ppt_active {
                 crate::ppt_nav_bar::render_ppt_nav_bar(
@@ -3812,6 +4105,54 @@ impl Render for CanvasView {
             .child(self.screenshot_selector_overlay(cx))
             // 迷你白板覆盖层（ICC-CE MiniWhiteboardWindow）
             .child(self.mini_whiteboard_overlay(cx))
+            // 开发者模式面板：FPS 显示 + 控制台日志（ICC-CE 开发者模式）
+            .child(if self.dev_mode {
+                let fps_panel = div()
+                    .opacity(if self.dev_show_fps { 1.0 } else { 0.0 })
+                    .bg(if dark { rgba(0x11_000000) } else { rgba(0x00_000000) })
+                    .border_1().border_color(if dark { rgba(0x44_ffffff) } else { rgba(0x00_000000) })
+                    .rounded(gpui::px(6.))
+                    .px(gpui::px(8.)).py(gpui::px(4.))
+                    .text_size(gpui::px(11.))
+                    .text_color(gpui::rgb(0x0c_7a6b))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(format!("FPS: {}", self.fps_current));
+
+                let console_panel = div()
+                    .opacity(if self.dev_show_console { 1.0 } else { 0.0 })
+                    .mt(gpui::px(8.))
+                    .w(gpui::px(340.))
+                    .bg(if dark { rgba(0x11_000000) } else { rgba(0x00_000000) })
+                    .border_1().border_color(if dark { rgba(0x44_ffffff) } else { rgba(0x00_000000) })
+                    .rounded(gpui::px(6.))
+                    .p(gpui::px(8.))
+                    .flex().flex_col().items_start().gap(gpui::px(2.))
+                    .child(div().text_size(gpui::px(10.)).text_color(Theme::accent(dark)).child("开发者控制台"))
+                    .child(
+                        div().flex().flex_col().items_start().gap(gpui::px(1.))
+                            .child({
+                                let mut logs = div().flex().flex_col().items_start().gap(gpui::px(1.));
+                                for log in self.console_logs.iter().rev().take(12) {
+                                    logs = logs.child(
+                                        div().text_size(gpui::px(10.)).text_color(Theme::muted(dark))
+                                            .child(log.clone())
+                                    );
+                                }
+                                logs
+                            })
+                    );
+
+                div()
+                    .absolute()
+                    .top(gpui::px(10.))
+                    .left(gpui::px(10.))
+                    .flex().flex_col().items_start().gap(gpui::px(8.))
+                    .child(fps_panel)
+                    .child(console_panel)
+                    .into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .into_any_element()
     }
 }

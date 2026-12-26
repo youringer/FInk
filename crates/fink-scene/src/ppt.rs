@@ -58,6 +58,14 @@ impl<C: PptController> PptLink<C> {
         &self.state
     }
 
+    /// 当前幻灯片索引（0-based，未连接时返回 0）
+    pub fn current_index(&self) -> usize {
+        match &self.state {
+            LinkState::Linked(info) => info.index,
+            _ => 0,
+        }
+    }
+
     /// 刷新一次联动状态，应在主循环低频调用
     pub fn poll(&mut self) -> Result<()> {
         match self.controller.detect() {
@@ -81,6 +89,11 @@ impl<C: PptController> PptLink<C> {
 
     pub fn prev(&mut self) -> Result<()> {
         self.controller.navigate(-1)
+    }
+
+    /// 跳转到指定幻灯片（delta 为相对当前页的偏移量）
+    pub fn navigate(&mut self, delta: i32) -> Result<()> {
+        self.controller.navigate(delta)
     }
 }
 

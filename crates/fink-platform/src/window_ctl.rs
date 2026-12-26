@@ -2,7 +2,7 @@
 //! 窗口置顶控制与置顶投票/穿透滚轮。
 
 use winapi::shared::minwindef::DWORD;
-use winapi::shared::windef::HWND;
+use winapi::shared::windef::{HDC, HWND};
 use winapi::um::winuser::{
     SetWindowPos, GetWindowLongW, SetWindowLongW, RegisterHotKey, UnregisterHotKey,
     GetSystemMetrics, SetLayeredWindowAttributes, GetClientRect,
@@ -13,9 +13,12 @@ use winapi::um::winuser::{
     WS_BORDER, WS_DLGFRAME,
     LWA_ALPHA, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
     SM_CXSCREEN, SM_CYSCREEN, WM_HOTKEY,
+    EnumDisplayMonitors, GetMonitorInfoW, MONITORINFOEXW, MONITOR_DEFAULTTONULL,
 };
+use winapi::shared::windef::{HMONITOR, RECT};
+use std::ptr;
 
-/// 窗口形态：悬浮批注覆盖层 / 普通白板窗口
+/// 窗口形态：悬浮批注覆盖层 / 普通白板窗口 / PPT 联动层
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowMode {
     /// 启动默认：底部居中的悬浮工具条（小窗、置顶、可点、可拖动）
@@ -24,6 +27,8 @@ pub enum WindowMode {
     Overlay,
     /// 普通/白板窗口（内嵌视频展台）
     Board,
+    /// PPT 联动层：全屏透明置顶，跟随 PPT 放映，页码与墨迹随幻灯页切换
+    PPT,
 }
 
 /// 设置/取消超级置顶
@@ -118,7 +123,9 @@ pub fn place_floating_bar_with_menu(hwnd: HWND, menu_open: bool) {
     let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let (w, h) = (760, if menu_open { 184 } else { 96 });
     let x = (sw - w) / 2;
-    let y = sh - h - 48; // 离底部 48px（避开任务栏）
+    // 离底部仅 8px：浮动栏紧贴任务栏上方，且窗口本身 HWND_TOPMOST，
+    // 确保不会被任务栏遮挡（“任务栏浮在工具栏上面”问题）。
+    let y = sh - h - 8;
     unsafe {
         SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
     }
@@ -169,6 +176,12 @@ pub fn set_mode(hwnd: HWND, mode: WindowMode) {
             set_click_through(hwnd, false);
             set_topmost(hwnd, false);
         }
+        WindowMode::PPT => {
+            // PPT 联动层：全屏透明置顶，跟随 PPT 放映窗口。
+            // 默认穿透（不挡 PPT 放映），批注激活时再取消穿透接收笔/触摸。
+            set_topmost(hwnd, true);
+            set_click_through(hwnd, true);
+        }
     }
 }
 
@@ -205,11 +218,6 @@ pub fn hide_from_taskbar(hwnd: HWND) {
     }
 }
 
-/// 主屏尺寸（供 GPUI 在创建窗口时用 window_bounds 设定初始尺寸）
-pub fn screen_size() -> (i32, i32) {
-    unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
-}
-
 /// 读取窗口实际客户区尺寸。set_mode 用 Win32 SetWindowPos 改尺寸后，
 /// GPUI 内部 bounds 不会自动同步，需用此值调用 Window::resize 对齐。
 pub fn client_size_addr(hwnd_addr: usize) -> (f32, f32) {
@@ -218,5 +226,111 @@ pub fn client_size_addr(hwnd_addr: usize) -> (f32, f32) {
         let mut rc: winapi::shared::windef::RECT = std::mem::zeroed();
         if GetClientRect(hwnd_addr as HWND, &mut rc) == 0 { return (0.0, 0.0); }
         ((rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32)
+    }
+}
+
+/// 单个显示器信息
+#[derive(Clone, Debug, Default)]
+pub struct MonitorInfo {
+    pub handle: HMONITOR,
+    /// 显示器虚拟屏幕坐标矩形（左、右、上、下）
+    pub rect: (i32, i32, i32, i32),
+    /// 工作区矩形（扣除任务栏）
+    pub work_rect: (i32, i32, i32, i32),
+    /// 是否为主显示器
+    pub is_primary: bool,
+}
+
+/// 枚举所有显示器（多显示器支持）。返回主显示器优先排序后的列表。
+pub fn enum_monitors() -> Vec<MonitorInfo> {
+    let mut monitors: Vec<MonitorInfo> = Vec::new();
+
+    unsafe extern "system" fn callback(
+        hmon: HMONITOR,
+        _hdc: winapi::shared::windef::HDC,
+        lprc: *mut RECT,
+        dw_data: winapi::shared::minwindef::LPARAM,
+    ) -> winapi::shared::minwindef::BOOL {
+        let vec_ptr = dw_data as *mut Vec<MonitorInfo>;
+        if vec_ptr.is_null() {
+            return 0;
+        }
+        let vec = &mut *vec_ptr;
+
+        let rc = if lprc.is_null() {
+            RECT { left: 0, top: 0, right: 0, bottom: 0 }
+        } else {
+            *lprc
+        };
+
+        let mut mi: MONITORINFOEXW = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFOEXW>() as DWORD;
+        if GetMonitorInfoW(hmon, &mut mi as *mut _ as *mut winapi::um::winuser::MONITORINFO) == 0 {
+            return 1;
+        }
+
+        let is_primary = (mi.dwFlags & 1) != 0; // MONITORINFOF_PRIMARY
+
+        vec.push(MonitorInfo {
+            handle: hmon,
+            rect: (rc.left, rc.top, rc.right, rc.bottom),
+            work_rect: (
+                mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom,
+            ),
+            is_primary,
+        });
+        1
+    }
+
+    unsafe {
+        EnumDisplayMonitors(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            Some(callback),
+            &mut monitors as *mut Vec<MonitorInfo> as winapi::shared::minwindef::LPARAM,
+        );
+    }
+
+    // 主显示器排在前面
+    monitors.sort_by(|a, b| b.is_primary.cmp(&a.is_primary));
+    monitors
+}
+
+/// 主显示器尺寸（供 GPUI 在创建窗口时用 window_bounds 设定初始尺寸）
+pub fn screen_size() -> (i32, i32) {
+    let monitors = enum_monitors();
+    monitors.first().map_or_else(
+        || unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) },
+        |m| (m.rect.2 - m.rect.0, m.rect.3 - m.rect.1),
+    )
+}
+
+/// 获取主显示器信息
+pub fn primary_monitor() -> Option<MonitorInfo> {
+    enum_monitors().into_iter().find(|m| m.is_primary)
+}
+
+/// 获取所有显示器信息
+pub fn all_monitors() -> Vec<MonitorInfo> {
+    enum_monitors()
+}
+
+/// 按索引获取显示器信息（0=主显示器，1+=其他显示器），越界返回主显示器
+pub fn monitor_at(index: usize) -> Option<MonitorInfo> {
+    let monitors = enum_monitors();
+    monitors.get(index).cloned().or_else(|| monitors.first().cloned())
+}
+
+/// 将窗口移动到指定显示器（按 MonitorInfo rect 铺满或置于工作区）
+pub fn move_window_to_monitor(hwnd: HWND, index: usize) {
+    let monitor = match monitor_at(index) {
+        Some(m) => m,
+        None => return,
+    };
+    let (left, top, right, bottom) = monitor.work_rect;
+    let w = right - left;
+    let h = bottom - top;
+    unsafe {
+        SetWindowPos(hwnd, HWND_TOPMOST, left, top, w, h, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
     }
 }

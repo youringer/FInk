@@ -11,6 +11,8 @@ jobs:
   build:
     runs-on: windows-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write   # 允许 gh release create / upload
     defaults:
       run:
         shell: bash
@@ -47,6 +49,14 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version = ' Cargo.toml | sed 's/.*version = "\(.*\)".*/\1/')
           echo "FINK_VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: CI 门禁：cargo check --workspace
+        run: |
+          cargo check --workspace
+
+      - name: CI 门禁：cargo test --workspace
+        run: |
+          cargo test --workspace
 
       - name: 构建 Release
         run: |
