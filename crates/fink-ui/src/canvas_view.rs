@@ -34,7 +34,7 @@ fn board_bg_color(dark: bool, mode: usize, r: u8, g: u8, b: u8) -> gpui::Rgba {
 }
 
 use fink_ink::{
-    erase_by_line, erase_by_point, erase_by_stroke, pressure::PenConfig, smooth_stroke,
+    erase_by_line, erase_by_point, erase_by_stroke, pressure::{PenConfig, simulate_pressure_from_speed}, smooth_stroke,
     stroke_model::ModelerConfig, EraseResult, SmoothConfig, Stroke, StrokeModeler,
     StrokePoint, StrokeStyle,
 };
@@ -984,16 +984,36 @@ impl CanvasView {
             }
         }
         // 未屏蔽的事件走正常书写路径
+        // 压感/倾斜/合并采样：对模拟压感设备（触摸/鼠标）基于速度模拟压感，
+        // 真实手写笔直接使用硬件压感；倾斜从 WM_POINTER 读取并透传。
         if !writing_blocked {
+            let mut last_pt: std::collections::HashMap<u32, (f32, f32, f32)> =
+                std::collections::HashMap::new();
             for ev in &events {
-                let pressure = if ev.simulated_pressure { 1.0 } else { ev.pressure };
+                let pressure = if ev.simulated_pressure {
+                    let prev = last_pt.get(&ev.pointer_id);
+                    let speed = prev.map(|(px, py, pt)| {
+                        let dx = ev.x - px;
+                        let dy = ev.y - py;
+                        let dt = ev.timestamp_ms - pt;
+                        if dt > 0.0 { (dx * dx + dy * dy).sqrt() / dt } else { 0.0 }
+                    }).unwrap_or(0.0);
+                    simulate_pressure_from_speed(speed, 2.0)
+                } else {
+                    ev.pressure
+                };
                 match ev.phase {
-                    fink_platform::PointerPhase::Down => self.begin_stroke(ev.x, ev.y, pressure),
-                    fink_platform::PointerPhase::Move => self.append_point(ev.x, ev.y, pressure),
+                    fink_platform::PointerPhase::Down => {
+                        self.begin_stroke(ev.x, ev.y, pressure, ev.tilt_x, ev.tilt_y);
+                    }
+                    fink_platform::PointerPhase::Move => {
+                        self.append_point(ev.x, ev.y, pressure, ev.tilt_x, ev.tilt_y);
+                    }
                     fink_platform::PointerPhase::Up | fink_platform::PointerPhase::Cancel => {
                         self.end_stroke()
                     }
                 }
+                last_pt.insert(ev.pointer_id, (ev.x, ev.y, ev.timestamp_ms));
             }
         }
         // 倒计时/激光淡出期间持续刷新显示（每秒一次足够）
@@ -1993,7 +2013,7 @@ impl CanvasView {
     }
 
     /// 屏幕坐标落笔 → 转世界坐标
-    fn begin_stroke(&mut self, sx: f32, sy: f32, pressure: f32) {
+    fn begin_stroke(&mut self, sx: f32, sy: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
         if self.tool == Tool::Eraser {
             self.apply_erase(sx, sy);
             return;
@@ -2023,7 +2043,7 @@ impl CanvasView {
         if self.tool == Tool::Highlighter || self.tool == Tool::Laser {
             s.opacity = style_opacity(s.style);
         }
-        let p = StrokePoint::new(x, y, pressure, 0.0, self.next_id);
+        let p = StrokePoint::with_tilt(x, y, pressure, tilt_x, tilt_y, 0.0, self.next_id);
         s.push(p);
         self.modeler.push(s.points[0]);
         self.next_id += 1;
@@ -2031,7 +2051,7 @@ impl CanvasView {
     }
 
     /// 屏幕坐标续笔 → 转世界坐标
-    fn append_point(&mut self, sx: f32, sy: f32, pressure: f32) {
+    fn append_point(&mut self, sx: f32, sy: f32, pressure: f32, tilt_x: f32, tilt_y: f32) {
         if self.tool == Tool::Eraser {
             self.apply_erase(sx, sy);
             return;
@@ -2046,7 +2066,7 @@ impl CanvasView {
         }
         let Some(s) = self.drawing.as_mut() else { return };
         let t = (self.modeler.rendered().len() as f32) * 4.0;
-        let p = StrokePoint::new(x, y, pressure, t, self.next_id);
+        let p = StrokePoint::with_tilt(x, y, pressure, tilt_x, tilt_y, t, self.next_id);
         s.push(p);
         self.modeler.push(p);
         self.next_id += 1;
@@ -3843,7 +3863,7 @@ impl CanvasView {
         }
         // 落笔时收起工具栏弹出面板（避免面板挡住书写区）
         self.close_panel();
-        self.begin_stroke(ev.position.x.as_f32(), ev.position.y.as_f32(), 1.0);
+        self.begin_stroke(ev.position.x.as_f32(), ev.position.y.as_f32(), 1.0, 0.0, 0.0);
     }
 
     fn on_mouse_move_local(&mut self, ev: &MouseMoveEvent) {
@@ -3858,7 +3878,7 @@ impl CanvasView {
         if self.drawing.is_none() && self.tool != Tool::Eraser {
             return;
         }
-        self.append_point(ev.position.x.as_f32(), ev.position.y.as_f32(), 1.0);
+        self.append_point(ev.position.x.as_f32(), ev.position.y.as_f32(), 1.0, 0.0, 0.0);
     }
 
     fn on_mouse_up_local(&mut self, _ev: &MouseUpEvent) {

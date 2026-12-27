@@ -4,7 +4,7 @@
 
 > 项目位置：`E:\FInk`  
 > GitHub：`https://github.com/youringer/FInk`（GPL-3.0-or-later）  
-> 当前版本：**1.3.29**（独立管理，不受 LumenView/FRead 约束）
+> 当前版本：**1.3.30**（独立管理，不受 LumenView/FRead 约束）
 
 ---
 
@@ -63,11 +63,11 @@ C 盘仅剩约 600MB~2GB，**所有构建缓存与产物强制放 E 盘**。
 
 ```
 E:\FInk\
-├── Cargo.toml              workspace 版本 1.3.29，patch 本地 GPUI 预编译版
-├── Cargo.lock              7 处 fink-* crate 版本 1.3.29
-├── installer/FInk.iss      Inno Setup 脚本，MyVersion="1.3.29"
-├── updates/manifest.json   自更新清单，latest="1.3.29"
-├── README.md               项目说明，现状版本 1.3.29
+├── Cargo.toml              workspace 版本 1.3.30，patch 本地 GPUI 预编译版
+├── Cargo.lock              7 处 fink-* crate 版本 1.3.30
+├── installer/FInk.iss      Inno Setup 脚本，MyVersion="1.3.30"
+├── updates/manifest.json   自更新清单，latest="1.3.30"
+├── README.md               项目说明，现状版本 1.3.30
 ├── ICC-CE_REPLICATION_REFERENCE.md  复刻参考文档（本文档的详细技术附录）
 ├── HANDOVER.md             本交接文档（本文件）
 ├── assets/fink-icon-128.png  展台左侧 logo（已存在）

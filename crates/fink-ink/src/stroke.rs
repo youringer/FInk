@@ -28,6 +28,11 @@ impl StrokePoint {
         Self { x, y, pressure: pressure.clamp(0.0, 1.0), tilt_x: 0.0, tilt_y: 0.0, t, id }
     }
 
+    /// 带倾斜的采样点构造（供 Win32 WM_POINTER 笔倾斜数据接入）
+    pub fn with_tilt(x: f32, y: f32, pressure: f32, tilt_x: f32, tilt_y: f32, t: f32, id: PointId) -> Self {
+        Self { x, y, pressure: pressure.clamp(0.0, 1.0), tilt_x, tilt_y, t, id }
+    }
+
     pub fn distance_to(&self, other: &StrokePoint) -> f32 {
         let dx = self.x - other.x;
         let dy = self.y - other.y;
