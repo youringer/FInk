@@ -4,7 +4,7 @@
 
 > 项目位置：`E:\FInk`  
 > GitHub：`https://github.com/youringer/FInk`（GPL-3.0-or-later）  
-> 当前版本：**1.3.30**（独立管理，不受 LumenView/FRead 约束）
+> 当前版本：**1.3.31**（独立管理，不受 LumenView/FRead 约束）
 
 ---
 
