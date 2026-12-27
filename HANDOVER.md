@@ -4,7 +4,7 @@
 
 > 项目位置：`E:\FInk`  
 > GitHub：`https://github.com/youringer/FInk`（GPL-3.0-or-later）  
-> 当前版本：**1.3.28**（独立管理，不受 LumenView/FRead 约束）
+> 当前版本：**1.3.29**（独立管理，不受 LumenView/FRead 约束）
 
 ---
 
@@ -26,7 +26,7 @@ Rust + GPUI 自研屏幕批注/白板软件，Win32 直采触屏与压感，**�
 | 单测 | fink-ink 29 项 / fink-platform 9 项 / fink-scene 22 项 / fink-updater 7 项 均通过 | README |
 | 阶段2 四模式状态机 | ✅ 已集成 PPT 联动模式（WindowMode::PPT） | window_ctl.rs set_mode 处理 PPT；canvas_view switch_mode/toggle_window_mode 四态循环 |
 | 阶段2 图形与智能识别 | ✅ 已集成 recognize() + beautify() 到 end_stroke | auto_beautify 开启时手写落笔识别为矩形/圆/椭圆/直线并替换为规整几何 |
-| 阶段2 橡皮与清空 | ✅ 已落地 | clear() 一键清空；apply_erase() 点擦/笔画擦；apply_palm_erase() 手掌擦 |
+| 阶段2 橡皮与清空 | ✅ 已落地 | clear() 一键清空；apply_erase() 点擦/笔画擦/**线擦**；apply_palm_erase() 手掌擦（阈值 palm_erase_radius 参数化，不再硬编码 55.0） |
 | 阶段2 PPT 联动 COM/Agent | ✅ UI 集成完成 | ppt_link.poll() 每秒检测，Linked 时自动切 PPT 模式；PPTOnly 按钮按 ppt_active 显隐 |
 | 阶段2 数据持久化与回放 | ✅ 已落地 | save_document()/open_document()/start_playback()；InkDocument.save/load JSON；playback_frames() |
 | 阶段2 截图与教学工具 | ✅ 已落地 | take_screenshot() 全屏/区域截图；export_gif()；倒计时/点名/秒表/放大镜/冻屏 |
@@ -63,11 +63,11 @@ C 盘仅剩约 600MB~2GB，**所有构建缓存与产物强制放 E 盘**。
 
 ```
 E:\FInk\
-├── Cargo.toml              workspace 版本 1.3.28，patch 本地 GPUI 预编译版
-├── Cargo.lock              7 处 fink-* crate 版本 1.3.28
-├── installer/FInk.iss      Inno Setup 脚本，MyVersion="1.3.28"
-├── updates/manifest.json   自更新清单，latest="1.3.28"
-├── README.md               项目说明，现状版本 1.3.28
+├── Cargo.toml              workspace 版本 1.3.29，patch 本地 GPUI 预编译版
+├── Cargo.lock              7 处 fink-* crate 版本 1.3.29
+├── installer/FInk.iss      Inno Setup 脚本，MyVersion="1.3.29"
+├── updates/manifest.json   自更新清单，latest="1.3.29"
+├── README.md               项目说明，现状版本 1.3.29
 ├── ICC-CE_REPLICATION_REFERENCE.md  复刻参考文档（本文档的详细技术附录）
 ├── HANDOVER.md             本交接文档（本文件）
 ├── assets/fink-icon-128.png  展台左侧 logo（已存在）
@@ -99,7 +99,7 @@ E:\FInk\
 
 | 文件 | 作用 |
 |------|------|
-| `crates/fink-ui/src/canvas_view.rs` | 画布视图核心。含 `WindowMode`（FloatingBar/Overlay/Board/PPT，四态循环）、`annotating`、FPS/控制台开发者面板、WebDAV 方法、多显示器方法、`log_console` |
+| `crates/fink-ui/src/canvas_view.rs` | 画布视图核心。含 `WindowMode`（FloatingBar/Overlay/Board/PPT，四态循环）、`annotating`、线擦（EraseMode::Line）、手掌擦阈值参数化（palm_erase_radius）、FPS/控制台开发者面板、WebDAV 方法、多显示器方法、`log_console` |
 | `crates/fink-platform/src/window_ctl.rs` | 窗口系统能力：`monitor_at`、`move_window_to_monitor`、超级置顶、鼠标穿透；`set_mode()` 新增 `WindowMode::PPT` 处理（全屏透明置顶，默认穿透） |
 | `crates/fink-platform/src/webdav.rs` | WebDAV 客户端：`connect`/`disconnect`/`upload`/`download`/`mkdir` |
 | `crates/fink-ui/src/settings_window.rs` | 设置面板：多显示器分组、WebDAV 设置、白板背景切换、开发者模式开关 |

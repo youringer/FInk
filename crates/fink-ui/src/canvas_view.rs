@@ -34,7 +34,7 @@ fn board_bg_color(dark: bool, mode: usize, r: u8, g: u8, b: u8) -> gpui::Rgba {
 }
 
 use fink_ink::{
-    erase_by_point, erase_by_stroke, pressure::PenConfig, smooth_stroke,
+    erase_by_line, erase_by_point, erase_by_stroke, pressure::PenConfig, smooth_stroke,
     stroke_model::ModelerConfig, EraseResult, SmoothConfig, Stroke, StrokeModeler,
     StrokePoint, StrokeStyle,
 };
@@ -125,6 +125,7 @@ impl Tool {
 pub enum EraseMode {
     Point,
     Stroke,
+    Line,
 }
 
 /// 回放播放状态
@@ -170,6 +171,8 @@ pub struct CanvasView {
     pub show_grid: bool,
     /// 橡皮模式
     pub erase_mode: EraseMode,
+    /// 线擦：上一次擦除点（世界坐标），与当前点组成线段轴
+    last_erase_pt: Option<(f32, f32)>,
     /// 回放状态（Some 时画面显示回放帧）
     playback: Option<PlaybackState>,
     /// 多指手势识别器
@@ -389,6 +392,8 @@ impl CanvasView {
             view: ViewTransform::new(),
             show_grid: true,
             erase_mode: EraseMode::Point,
+            /// 线擦：上一次擦除点（世界坐标），与当前点组成线段轴
+            last_erase_pt: None,
             playback: None,
             gestures: GestureRecognizer::new(GestureConfig::default()),
             countdown: CountdownTimer::new(60),
@@ -520,6 +525,7 @@ impl CanvasView {
         self.dark_mode = s.canvas.dark_mode;
         self.show_grid = s.canvas.show_grid;
         self.snap_enabled = s.canvas.snap_enabled;
+        self.palm_erase_radius = s.canvas.palm_erase_radius;
         let cfg = *self.gestures.config();
         self.gestures = fink_platform::GestureRecognizer::new(
             fink_platform::GestureConfig { pen_only: s.canvas.pen_only, ..cfg }
@@ -588,11 +594,13 @@ impl CanvasView {
     pub fn toggle_erase_mode(&mut self, cx: &mut Context<Self>) {
         self.erase_mode = match self.erase_mode {
             EraseMode::Point => EraseMode::Stroke,
-            EraseMode::Stroke => EraseMode::Point,
+            EraseMode::Stroke => EraseMode::Line,
+            EraseMode::Line => EraseMode::Point,
         };
         self.status = match self.erase_mode {
             EraseMode::Point => "橡皮：点擦".to_string(),
             EraseMode::Stroke => "橡皮：笔画擦".to_string(),
+            EraseMode::Line => "橡皮：线擦".to_string(),
         };
         cx.notify();
     }
@@ -2072,6 +2080,22 @@ impl CanvasView {
                     .filter(|(i, _)| !hits.contains(i))
                     .map(|(_, s)| s)
                     .collect();
+            }
+            EraseMode::Line => {
+                // 线擦：以上一次擦除点（self.last_erase_pt）与当前点为轴做线段擦除。
+                // 首次调用时以当前点为零长度线段（退化为点擦）。
+                let (lx, ly) = self.last_erase_pt.unwrap_or((wx, wy));
+                let results = erase_by_line(&old, lx, ly, wx, wy, radius, 2);
+                let mut next = Vec::with_capacity(old.len());
+                for (i, s) in old.into_iter().enumerate() {
+                    match results.iter().find(|(idx, _)| *idx == i).map(|(_, r)| r) {
+                        Some(EraseResult::Split(segs)) => next.extend(segs.iter().cloned()),
+                        Some(EraseResult::Removed) => {}
+                        _ => next.push(s),
+                    }
+                }
+                page.strokes = next;
+                self.last_erase_pt = Some((wx, wy));
             }
         }
     }

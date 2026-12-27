@@ -35,6 +35,8 @@ pub struct CanvasSettings {
     pub dark_mode: bool,
     pub pen_only: bool,
     pub palm_reject: bool,
+    /// 手掌擦大橡皮半径（像素，屏幕坐标），对应 ICC-CE boundwidth 类参数
+    pub palm_erase_radius: f32,
     pub snap_enabled: bool,
 }
 
@@ -46,6 +48,7 @@ impl Default for CanvasSettings {
             dark_mode: false,
             pen_only: false,
             palm_reject: true,
+            palm_erase_radius: 55.0,
             snap_enabled: true,
         }
     }
